@@ -1,6 +1,6 @@
 # lectio — architecture
 
-Last checked against: `dee45e8` on 2026-11-13
+Last checked against: `68b17d1` on 2026-11-19
 
 ## Purpose and boundaries
 
@@ -33,7 +33,9 @@ flowchart LR
 | CLI | `src/cli.ts`, `src/commands/`, `src/client.ts` | `serve`, `service`, `token`, `login` and the local checks run locally; the rest are HTTP calls |
 | Local checks | `src/local/` | `figure check`, `widget check`, `tools` run where the tutor runs (headless Chrome if present) |
 | Server | `src/server/server.ts` | Bun.serve: web bundle, the JSON API, event stream, assets, widget documents |
-| Request guard | `src/server/hostCheck.ts` | Host/Origin check before any route |
+| Request guard | `src/server/hostCheck.ts` | Host/Origin check before every route except "/" and the static files, which carry no data and are served unguarded (`src/server/server.ts`) |
+| Static files | `src/server/static.ts` | `/fonts/*`, `/katex/*`, `/mermaid/*`: the page's fonts, KaTeX and mermaid from the installed packages, not a CDN |
+| Diagram check | `src/server/diagrams.ts` | Runs mermaid's parser when a lesson is written, so a broken diagram is refused |
 | API router | `src/server/api.ts`, `src/server/routes/` | Each route names the roles that may call it; the router refuses the rest |
 | Roles | `src/core/permissions.ts` | `agent:builder` is the builder, `agent:examiner` the examiner, any other agent the tutor, `you` the learner |
 | Background | `src/server/background.ts` | Hourly: daily backup, expire checkups that waited too long |
@@ -57,8 +59,8 @@ flowchart LR
 
 Migrations are an append-only numbered list in `src/db/database.ts`, each run in its own
 transaction and recorded in PRAGMA user_version; there are no down migrations. A bad one is
-caught three ways: before migrating an existing database the server takes a
-`pre-migration-v<n>` backup; `bun run check:migrations` runs the new migrations on a copy of
+guarded against two ways: before migrating an existing database the server takes a
+`pre-migration-v<n>` backup; and `bun run check:migrations` runs the new migrations on a copy of
 your newest backup and fails if a table or rows vanish, integrity or foreign keys break, or the
 API stops answering. A database at a higher version than the code knows is refused before any write (exit 4), so an older build never runs on a newer schema. Undoing one means `lectio backup restore <file>`, which keeps the replaced db.
 
@@ -68,12 +70,12 @@ Auth is attribution (`src/db/auth.ts`): a token names an actor; its role decides
 
 | Actor | Gets in by | Can | Can't |
 |---|---|---|---|
-| You (learner) | `you` token, or a session cookie traded for one in the browser | everything that is the learner's: answer, grade free responses, react, approve/decline/ship proposals, settings | the agents' writes (submit lessons, checkups, claim builds) |
-| Tutor (`agent:*`) | its token in client.json | open runs, write lessons and quizzes, fix flagged blocks, reply, file proposals, judge shipped ones | write attempts, approve or ship proposals, sign in to the web app, see any checkup before it's finished |
+| You (learner) | `you` token, or a session cookie traded for one in the browser | everything that is the learner's: subjects, open/finish/skip lessons, answer, self-grade, dispute, give feedback, ask, settings; approve, decline, defer, answer, request changes on and ship proposals. Also what the tutor writes: lessons, quizzes, the syllabus, notes, the playbook, assets (the routes allow both; no handler refuses the learner); file, withdraw and comment on proposals | the agents' own writes: open runs, fix or retire questions, fix blocks, re-grade, reply to feedback, verdicts, write checkups, support, claim, submit, review or judge proposals |
+| Tutor (`agent:*`) | its token in client.json | open runs; write lessons, quizzes, the syllabus, notes, the playbook, assets; fix blocks, fix or retire questions; re-grade free-response attempts; reply to feedback; record verdicts, close experiments; file, support, withdraw and comment on proposals, review the build of ones it filed, judge shipped ones. Reads a finished checkup's results once, and per-concept checkup counts in every run (`measures.exams.by_concept`: counts, never the questions) | answer or self-grade attempts, approve or ship proposals, claim or submit builds, sign in to the web app, see any checkup before it's finished |
 | Examiner (`agent:examiner`) | its own examiner.json or LECTIO_TOKEN | read its own routes (syllabus, objectives, drawn concepts); write checkups, its runs, fixes and replies on its checkups | read lessons or the tutor's data |
-| Builder (`agent:builder`) | its token | read everything but checkups; claim, ask about and submit proposals | write lessons, quizzes, notes, grades, replies or assets; approve its own work |
+| Builder (`agent:builder`) | its token | read everything but checkups (the per-concept checkup counts are in the measures it reads); file, support, withdraw, comment on, claim, ask about and submit proposals | write anything else: lessons, quizzes, notes, grades, replies, assets, runs; approve its own work |
 | Anyone with shell access as you | `lectio token <actor>` opens the database directly | issue any token | (outside the model) |
-| The network | binds 127.0.0.1 unless listen_host is set; Host must be loopback with our port or in allowed_hosts; writes with a foreign Origin get 403 | reach the API only with a token or cookie | DNS-rebind it |
+| The network | binds 127.0.0.1 unless listen_host is set; Host must be loopback with our port or in allowed_hosts; writes with a foreign Origin get 403 | fetch "/" and the static files under any Host (no data); with an accepted Host, `/api/health` and the widget libraries (`/w/lib/:name`: d3, p5) with no token; the rest of the API only with a token or cookie | DNS-rebind the API |
 
 Secrets on disk: tokens in the database and in client.json/examiner.json. Data directory and
 backups 0700, database, -wal, -shm, backups and client.json 0600; token files are written 0600;
@@ -88,7 +90,7 @@ not include examiner.json, assets/ or logs/.
 | I2 | No agent writes attempts, creates feedback, or approves, declines or ships a proposal | `tests/guard/permissions.test.ts`: "no agent writes attempts, creates feedback, or approves, declines or ships a proposal" |
 | I3 | Every learner-only command is refused for an agent with exit 2 | `tests/e2e/m2-quizzes.test.ts`: "every learner-only command is refused for an agent with exit 2, and says whose it is" |
 | I4 | Only a `you` token signs in to the web app | `tests/e2e/m3-web.test.ts`: "a browser signs in with a you token and gets a session cookie; agent tokens are refused" |
-| I5 | The tutor and builder see nothing of an open checkup | `tests/guard/exam-isolation.test.ts`: "while a checkup is open, no GET and no event shows the tutor or the builder anything of it" |
+| I5 | The tutor and builder see nothing of an open checkup. Of a finished one the tutor sees the results once, in its context, and per-concept counts stay in the measures (`src/core/measures.ts`) | `tests/guard/exam-isolation.test.ts`: "while a checkup is open, no GET and no event shows the tutor or the builder anything of it", "once it is finished, the tutor sees its results in the context, and nowhere else"; `tests/e2e/p8-exam-by-concept.test.ts` for the counts. The probes look for ids and question text, not counts (see Unverified) |
 | I6 | The examiner sees the syllabus and objectives, never the lessons | `tests/e2e/m12-examiner.test.ts`: "the app draws the concepts; the examiner sees the syllabus and objectives, not the lessons, and must cover every drawn concept" |
 | I7 | The examiner writes only checkups, its runs, fixes to its own questions, and replies on its checkups | `tests/guard/permissions.test.ts`: "the examiner writes only checkups, its runs, fixes to its own questions, and replies on its checkups" |
 | I8 | Only the builder claims and submits; only the tutor judges outcomes | `tests/guard/permissions.test.ts`: "only the builder claims and submits; only the tutor reviews builds and judges outcomes" |
@@ -96,7 +98,7 @@ not include examiner.json, assets/ or logs/.
 | I10 | The examiner's token lives apart from the tutor's | `tests/e2e/r5-agent-tokens.test.ts`: "the examiner's token goes to its own file, not beside the tutor's, and --as agent:examiner finds it" |
 | I11 | `you` and agent tokens never share a client.json | `tests/e2e/r5-agent-tokens.test.ts`: "lectio login refuses an agent token into a client.json holding \"you\"" |
 | I12 | Checkup answers leave memory and the measures unchanged | `tests/e2e/m12-examiner.test.ts`: "checkup answers leave memory, the existing measures and later reviews' gaps unchanged" |
-| I13 | A foreign Host, or a write with a foreign Origin, gets 403 before any route | `tests/e2e/r2-host-origin.test.ts`: "a request for a foreign host is refused with 403, naming the host and allowed_hosts", "a POST with a foreign Origin is refused with 403" |
+| I13 | A foreign Host, or a write with a foreign Origin, gets 403 before any route but "/" (the page bundle, no data) and the static files (`/fonts/*`, `/katex/*`, `/mermaid/*`; no data) | `tests/e2e/r2-host-origin.test.ts`: "a request for a foreign host is refused with 403, naming the host and allowed_hosts", "the refusal reaches every route, even ones that do not exist", "a POST with a foreign Origin is refused with 403". They request `/api/whoami`, `/api/events`, `/api/health`, an unknown path and `POST /api/session`. No test requests "/" or a static file with a foreign Host, so that those two are the only exceptions is **unenforced** |
 | I14 | With no listen_host set, the server binds 127.0.0.1 only | `tests/e2e/r2-file-modes.test.ts`: "with no listen_host set, lectio serve listens on 127.0.0.1 only" |
 | I15 | Data files are private, and serve tightens looser ones | `tests/e2e/r2-file-modes.test.ts`: "a new data directory, database, -wal and -shm are created private", "after lectio serve starts on a data dir with 0644 files, the dirs are 0700 and the files 0600" |
 | I16 | A widget gets no origin and no network | `tests/guard/widget-sandbox.test.ts`: "a widget is served only to someone signed in, under a sandbox that gives it no origin and no network" |
@@ -154,3 +156,4 @@ bun run check:migrations   # a change with a migration: runs it on a copy of you
 - The skills' behaviour in real otto runs (`bun run test:live` exists but spends a real tutor; not run here).
 - `check:migrations` and `test:real` against real data (they read ~/.lectio; not run here).
 - That examiner.json is always created 0600 (written with mode 0600; not in the tightened set).
+- Whether answers to a checkup that is still open already show in the per-concept counts: the query takes every checkup answer and does not ask whether the checkup is finished (`examFacts` in `src/db/measures.ts`), and no test checks. Read, not run.
