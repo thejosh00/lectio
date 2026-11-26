@@ -4,6 +4,7 @@
  * It serves the web app, the JSON API the CLI and the tutor use, and a stream of changes
  * so an open browser shows a lesson the tutor submits without a reload.
  */
+import {backupStatus} from '../db/backup.ts';
 import type {Database} from 'bun:sqlite';
 import type {Server} from 'bun';
 import {AppError, EXIT_NOT_FOUND, EXIT_USAGE} from '../core/errors.ts';
@@ -157,7 +158,13 @@ export function startServer(options: ServeOptions): RunningServer {
   const {db} = options;
   const now = options.now ?? nowIso;
   const hub = new EventHub();
-  const deps: AppDeps = {db, hub, now, ...(options.dataDir === undefined ? {} : {dataDir: options.dataDir})};
+  const deps: AppDeps = {db, hub, now, ...(options.dataDir === undefined ? {} : {dataDir: options.dataDir, startedAt: now()})};
+  // What health says about the daily backup (R30): its time and whether it has stopped. Nothing without a data folder.
+  const backupHealth = () => {
+    if (deps.dataDir === undefined) return {};
+    const backup = backupStatus(deps.dataDir, new Date(now()), new Date(deps.startedAt ?? now()));
+    return {lastBackup: backup.last, backupStale: backup.stale};
+  };
 
   // Every request is checked before it is routed (see hostCheck.ts). allowed_hosts is
   // read per request, so `lectio settings set allowed_hosts …` applies at once. The web
@@ -180,7 +187,7 @@ export function startServer(options: ServeOptions): RunningServer {
       ...staticRoutes,
       ...extraRoutes,
       // Unauthenticated, so a ship can wait for the new commit to come up.
-      '/api/health': guard(() => json({ok: true, version: VERSION, ...options.health?.()})),
+      '/api/health': guard(() => json({ok: true, version: VERSION, ...options.health?.(), ...backupHealth()})),
       '/api/session': {
         GET: guard(request => {
           const caller = callerOf(db, request);

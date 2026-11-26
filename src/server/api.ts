@@ -6,6 +6,7 @@
  * envelope with its exit code. Who may call what is decided here, in one place, from
  * each route's `allow` — never by a handler remembering to check.
  */
+import {backupStatus} from '../db/backup.ts';
 import {AppError, EXIT_ERROR, describe, refused} from '../core/errors.ts';
 import {DEFAULT_READERS} from '../core/permissions.ts';
 import type {Ctx} from '../db/context.ts';
@@ -28,7 +29,7 @@ import {subjectRoutes} from './routes/subjects.ts';
 import {tutorRoutes} from './routes/tutor.ts';
 
 const ROUTES: Route[] = [
-  {method: 'GET', path: '/api/whoami', readers: ['learner', 'tutor', 'builder', 'examiner'], handler: ctx => ({actor: ctx.actor, role: ctx.role, version: VERSION, today: ctx.today(), timezone: ctx.timeZone})},
+  {method: 'GET', path: '/api/whoami', readers: ['learner', 'tutor', 'builder', 'examiner'], handler: ctx => ({actor: ctx.actor, role: ctx.role, version: VERSION, today: ctx.today(), timezone: ctx.timeZone, ...(ctx.dataDir === undefined ? {} : {backup: backupStatus(ctx.dataDir, new Date(ctx.now()), new Date(ctx.startedAt ?? ctx.now()))})})},
   {method: 'GET', path: '/api/agents', readers: ['learner', 'tutor', 'builder', 'examiner'], handler: ctx => ({document: contractDocument(ctx), contract_version: contractVersion(ctx)})},
   ...subjectRoutes,
   ...lessonRoutes,

@@ -19,6 +19,8 @@ import {PRIVATE_DIR, PRIVATE_FILE, dbFiles, tighten} from './fileModes.ts';
 export const BACKUP_DIR = 'backups';
 export const ASSETS_DIR = 'assets';
 export const KEEP_DAILY = 14;
+/** A daily backup older than this has stopped: a day, plus half a day for a laptop that slept through one. */
+export const BACKUP_STALE_MS = 36 * 60 * 60_000;
 const DAILY = /^lectio-(\d{4}-\d{2}-\d{2})\.db$/;
 const LABEL = /^[a-z0-9][a-z0-9._-]{0,47}$/;
 
@@ -105,6 +107,26 @@ export function latestBackup(dataDir: string): {name: string; modified: Date} | 
   const names = readdirSync(dir).filter(n => DAILY.test(n) || n.startsWith('lectio-label-'));
   const sorted = names.map(name => ({name, modified: statSync(join(dir, name)).mtime})).sort((a, b) => a.modified.getTime() - b.modified.getTime());
   return sorted.at(-1);
+}
+
+export interface BackupStatus {
+  /** When the newest daily backup was written, or null when there is none. */
+  last: string | null;
+  stale: boolean;
+}
+
+/**
+ * Whether the daily backup has stopped. Stale when the newest daily backup was written more than
+ * `BACKUP_STALE_MS` before `now`; or, with none at all, when `since` (when the server started, or
+ * when the database file was made) is itself that long ago. Labelled backups never count
+ * (`latestBackup`, which does count them, is left as it was for its other callers).
+ */
+export function backupStatus(dataDir: string, now: Date, since: Date): BackupStatus {
+  const dir = backupDir(dataDir);
+  const times = existsSync(dir) ? readdirSync(dir).filter(n => DAILY.test(n)).map(n => statSync(join(dir, n)).mtime.getTime()) : [];
+  const latest = times.length === 0 ? undefined : new Date(Math.max(...times));
+  const from = latest ?? since;
+  return {last: latest?.toISOString() ?? null, stale: now.getTime() - from.getTime() > BACKUP_STALE_MS};
 }
 
 /**

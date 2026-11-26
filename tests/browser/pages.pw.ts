@@ -1,4 +1,5 @@
 /** Every page, in both themes, at every size: nothing cut off, nothing inaccessible, nothing complaining. */
+import {expect} from '@playwright/test';
 import {pageHolds, test} from './support.ts';
 
 const PAGES: Array<[string, (seeded: {subject: string; lesson: string; quiz: string}) => string]> = [
@@ -36,3 +37,27 @@ for (const colorScheme of ['dark', 'light'] as const) {
     });
   });
 }
+
+test('a stale backup is said on every page, and only while it is stale', async ({lectio, signedIn: page}, testInfo) => {
+  await lectio.seed('lesson');
+  const banner = page.locator('.backup-warning');
+  // No backup yet on a server that has just started: nothing to say.
+  await page.goto(`${lectio.url}/#/`);
+  await page.locator('main.content > *').first().waitFor();
+  await expect(banner).toHaveCount(0);
+
+  // The newest daily backup was written 40 hours before the clock (2026-09-10T23:00Z).
+  await lectio.seed('staleBackup');
+  for (const hash of ['#/', '#/subjects', '#/progress', '#/library', '#/tutor', '#/improvements']) {
+    await page.goto(`${lectio.url}/${hash}`);
+    await page.reload();
+    await expect(banner, hash).toHaveText(/^No backup since Sep 1[01], 2026 — see serve\.log$/);
+    // Between the header and the page, not inside either.
+    await expect(page.locator('header.topbar + .backup-warning + main.content'), hash).toBeVisible();
+  }
+  await page.goto(`${lectio.url}/#/`);
+  await page.reload();
+  await expect(banner).toBeVisible();
+  await page.locator('main.content > *').first().waitFor();
+  await pageHolds(page, testInfo, 'stale-backup', {axeExclude: ['iframe']});
+});

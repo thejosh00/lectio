@@ -19,6 +19,8 @@ export interface AppDeps {
   now: () => string;
   /** The instance's data directory, where assets and backups live. */
   dataDir?: string;
+  /** When this server started: with `dataDir`, what `whoami` needs to say whether the backups have stopped. */
+  startedAt?: string;
 }
 
 export class Ctx {
@@ -26,6 +28,7 @@ export class Ctx {
   readonly hub: EventHub | undefined;
   readonly now: () => string;
   readonly dataDir: string | undefined;
+  readonly startedAt: string | undefined;
 
   constructor(
     deps: AppDeps,
@@ -35,6 +38,7 @@ export class Ctx {
     this.hub = deps.hub;
     this.now = deps.now;
     this.dataDir = deps.dataDir;
+    this.startedAt = deps.startedAt;
   }
 
   get isAgent(): boolean {

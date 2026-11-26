@@ -207,6 +207,11 @@ export function App() {
             ))}
           </nav>
         </header>
+        {who.backup?.stale && (
+          <p className="banner backup-warning" role="alert">
+            {who.backup.last === null ? 'No backup has been taken' : `No backup since ${new Date(who.backup.last).toLocaleDateString(undefined, {dateStyle: 'medium'})}`} — see serve.log
+          </p>
+        )}
         <main className="content">
           <Page parts={parts} />
         </main>

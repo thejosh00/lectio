@@ -1,5 +1,5 @@
 /** What a browser test starts from. Generic content only: nothing personal belongs in fixtures. */
-import {writeFileSync} from 'node:fs';
+import {mkdirSync, utimesSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {ownershipLesson, ownershipQuiz, rustSubject, startRun, submitLesson, submitQuiz} from '../helpers/fixtures.ts';
 import type {Instance} from '../helpers/instance.ts';
@@ -76,6 +76,21 @@ let later: {subject: string; run: string} | undefined;
 
 export const seeds: Record<string, (lc: Instance) => Promise<unknown>> = {
   empty: async () => ({}),
+
+  /**
+   * The daily backup stopped 40 hours ago: one daily file, written that long before the instance's
+   * clock. The time is set on the file (a new file would carry today's real time, far ahead of the
+   * fixed clock), and the harness runs no background job, so nothing takes a fresh one.
+   */
+  staleBackup: async lc => {
+    const dir = join(lc.dir, 'backups');
+    mkdirSync(dir, {recursive: true});
+    const written = new Date(Date.parse(lc.clock.now) - 40 * 3_600_000);
+    const file = join(dir, 'lectio-2026-09-10.db');
+    writeFileSync(file, '');
+    utimesSync(file, written, written);
+    return {written: written.toISOString()};
+  },
 
   /** The ordinary day: one lesson, one quiz. */
   async lesson(lc) {

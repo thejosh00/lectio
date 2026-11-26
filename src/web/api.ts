@@ -12,6 +12,8 @@ export interface WhoAmI {
   version: string;
   today: string;
   timezone: string;
+  /** The daily backup: when the newest was written, and whether it has stopped (see backupStatus in src/db/backup.ts). */
+  backup?: {last: string | null; stale: boolean};
 }
 
 export interface LearnerQuestion {
