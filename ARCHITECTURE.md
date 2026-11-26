@@ -52,7 +52,7 @@ flowchart LR
 
 | State | Where | Survives a crash? | Backed up? |
 |---|---|---|---|
-| The database (subjects, lessons, attempts, memory, checkups, proposals, tokens, sessions, settings, events) | lectio.db in the data directory (`--dir`, else LECTIO_DIR, else ~/.lectio; `src/config.ts`) | yes: WAL, busy timeout 5 s | daily VACUUM INTO backups/, newest 14 kept (`src/db/backup.ts`) |
+| The database (subjects, lessons, attempts, memory, checkups, proposals, tokens, sessions, settings, events) | lectio.db in the data directory (`--dir`, else LECTIO_DIR, else ~/.lectio; `src/config.ts`) | yes: WAL, busy timeout 5 s | daily VACUUM INTO backups/, newest 14 kept (`src/db/backup.ts`). A daily backup that fails only logs, so one that has stopped for 36 hours is said aloud: `backupStatus` in `src/db/backup.ts` (I26) |
 | Uploaded assets | assets/ in the data directory, by sha256 | yes: immutable files | copied once into the backups (`src/db/backup.ts`) |
 | CLI tokens | client.json (you, tutor, builder); examiner.json (examiner only) (`src/client.ts`) | n/a | no |
 | Server log (service only) | logs/ in the data directory | n/a | no |
@@ -75,7 +75,7 @@ Auth is attribution (`src/db/auth.ts`): a token names an actor; its role decides
 | Examiner (`agent:examiner`) | its own examiner.json or LECTIO_TOKEN | read its own routes (syllabus, objectives, drawn concepts); write checkups, its runs, fixes and replies on its checkups | read lessons or the tutor's data |
 | Builder (`agent:builder`) | its token | read everything but checkups (the per-concept checkup counts are in the measures it reads); file, support, withdraw, comment on, claim, ask about and submit proposals | write anything else: lessons, quizzes, notes, grades, replies, assets, runs; approve its own work |
 | Anyone with shell access as you | `lectio token <actor>` opens the database directly | issue any token | (outside the model) |
-| The network | binds 127.0.0.1 unless listen_host is set; Host must be loopback with our port or in allowed_hosts; writes with a foreign Origin get 403 | fetch "/" and the static files under any Host (no data); with an accepted Host, `/api/health` and the widget libraries (`/w/lib/:name`: d3, p5) with no token; the rest of the API only with a token or cookie | DNS-rebind the API |
+| The network | binds 127.0.0.1 unless listen_host is set; Host must be loopback with our port or in allowed_hosts; writes with a foreign Origin get 403 | fetch "/" and the static files under any Host (no data); with an accepted Host, `/api/health` (ok, version, and the daily backup's `lastBackup` and `backupStale`: a time and a flag, no data) and the widget libraries (`/w/lib/:name`: d3, p5) with no token; the rest of the API only with a token or cookie | DNS-rebind the API |
 
 Secrets on disk: tokens in the database and in client.json/examiner.json. Data directory and
 backups 0700, database, -wal, -shm, backups and client.json 0600; token files are written 0600;
@@ -111,6 +111,7 @@ not include examiner.json, assets/ or logs/.
 | I23 | `src/core/` is pure | **unenforced:** a convention in `PLAN.md`; candidate for an import check |
 | I24 | No AI in the app | **unenforced:** nothing stops a model SDK being added to `package.json` |
 | I25 | A database newer than the code is refused (exit 4) with the file and its -wal byte-for-byte unchanged; one exactly at the code's version opens | `tests/e2e/r16-newer-database-refused.test.ts`: "a database one version newer than this build is refused, byte-for-byte unchanged, naming both versions and the backup folder", "a newer database with un-checkpointed -wal frames is refused, the main file and the -wal both byte-for-byte unchanged", "the CLI and lectio serve refuse a newer database with exit 4, and the envelope with --json", "a database exactly at this build's version opens as before" |
+| I26 | A daily backup more than 36 hours old (`BACKUP_STALE_MS`) is reported by `whoami` (`backup: {last, stale}`, behind the token like the rest of `/api/*`), by `/api/health` (`lastBackup`, `backupStale`, no token), by the banner on every page, and by `lectio service status` (a warning line and exit 1); labelled and pre-migration backups don't count as the daily one | `tests/e2e/r30-stale-backup.test.ts`: "the one constant is 36 hours", "whoami and health say the daily backup is stale past 36 hours, with its time, and not at 35", "a fresh pre-migration or labelled backup beside an old daily one is still stale", "with no daily backup at all, stale only once the server has been up that long", "backupStatus is exact at the edge: 36 hours is not stale, a second more is", "a server with no data folder says nothing about backups"; `tests/unit/service.test.ts`: "service status warns and exits 1 when the daily backup is stale, running or not", "service status exits 0 without a warning when the daily backup is fresh", "service status with no daily backup warns only when the database is itself more than 36 hours old"; `tests/browser/pages.pw.ts`: "a stale backup is said on every page, and only while it is stale" |
 
 ## Decisions
 
@@ -123,6 +124,7 @@ The design record is `PLAN.md` (principles, data model, contract, milestones); i
 - 2026-10-31 · Separate token files; the examiner's own; widget scores out of the measures (R5) · 13ed069, 70ae18b, 81ed277
 - 2026-11-05 · A pre-migration backup and `check:migrations`; a real browser harness · migrations run on real data when a change lands · 1d26351, c0f154f
 - 2026-11-13 · Refuse a database newer than the code (R16), copied from legenda and omnifactum · after a rollback, old code would run on a schema it doesn't know · dee45e8
+- 2026-11-26 · A stopped daily backup is said by `whoami`, `/api/health`, a banner and `service status` (R30), copied from legenda · a failed backup only logged, and the folder still looked full; lectio's health route already answers without a token, so it carries the time and the flag too · fe33ec2
 
 ## Family
 
