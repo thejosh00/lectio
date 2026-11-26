@@ -1,6 +1,6 @@
 /** Every page, in both themes, at every size: nothing cut off, nothing inaccessible, nothing complaining. */
-import {expect} from '@playwright/test';
-import {pageHolds, test} from './support.ts';
+import type {Page} from '@playwright/test';
+import {expect, pageHolds, test} from './support.ts';
 
 const PAGES: Array<[string, (seeded: {subject: string; lesson: string; quiz: string}) => string]> = [
   ['today', () => '#/'],
@@ -38,26 +38,35 @@ for (const colorScheme of ['dark', 'light'] as const) {
   });
 }
 
+/** The page has drawn and its loads have landed: a reload before then cancels them, and WebKit reports that as an error. */
+async function settled(page: Page) {
+  await page.locator('main.content > *').first().waitFor();
+  await expect(page.locator('main.content .loading')).toHaveCount(0);
+  await page.waitForTimeout(300);
+}
+
 test('a stale backup is said on every page, and only while it is stale', async ({lectio, signedIn: page}, testInfo) => {
   await lectio.seed('lesson');
   const banner = page.locator('.backup-warning');
   // No backup yet on a server that has just started: nothing to say.
   await page.goto(`${lectio.url}/#/`);
-  await page.locator('main.content > *').first().waitFor();
+  await settled(page);
   await expect(banner).toHaveCount(0);
 
   // The newest daily backup was written 40 hours before the clock (2026-09-10T23:00Z).
   await lectio.seed('staleBackup');
   for (const hash of ['#/', '#/subjects', '#/progress', '#/library', '#/tutor', '#/improvements']) {
     await page.goto(`${lectio.url}/${hash}`);
+    await settled(page);
     await page.reload();
     await expect(banner, hash).toHaveText(/^No backup since Sep 1[01], 2026 — see serve\.log$/);
     // Between the header and the page, not inside either.
     await expect(page.locator('header.topbar + .backup-warning + main.content'), hash).toBeVisible();
   }
   await page.goto(`${lectio.url}/#/`);
+  await settled(page);
   await page.reload();
   await expect(banner).toBeVisible();
-  await page.locator('main.content > *').first().waitFor();
+  await settled(page);
   await pageHolds(page, testInfo, 'stale-backup', {axeExclude: ['iframe']});
 });
