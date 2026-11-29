@@ -1838,6 +1838,11 @@ has the panel open and closed.
 **M30 — What it may see.** The context rules above, enforced by the server, not the page.
 `POST /api/chats` refuses a question with no attempt from the learner, any checkup question, and any
 target while the learner has a checkup open, with a reason the panel shows ("Finish the checkup first").
+*Built 2026-11-29* (branch `lectio/n30-chat-context`). The refusals came with M28; this adds the
+learner notes, the concepts with their memory, up to five misses from the last 30 days (never a
+checkup's, never the answer being talked about), and the syllabus. A concept met today says "met
+today" rather than a recall chance, which would read 100% right after a miss. The saved texts are
+`tests/e2e/__snapshots__/m30-chat-context.test.ts.snap`.
 *Done when:* the guard tests below pass, and `chatContext` for a fixed lesson and attempt matches a
 saved file (so a change in what the model sees shows in review).
 

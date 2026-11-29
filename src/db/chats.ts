@@ -8,13 +8,16 @@
  * a checkup is answered without help).
  */
 import {blockType} from '../blocks/index.ts';
-import {chatPrompt, type ChatBlock, type ChatMaterial, type ChatQuestion, type ChatTurn} from '../core/chatContext.ts';
+import {chatPrompt, type ChatBlock, type ChatConcept, type ChatMaterial, type ChatMiss, type ChatQuestion, type ChatTurn} from '../core/chatContext.ts';
 import {AppError, EXIT_USAGE, notFound, usageError} from '../core/errors.ts';
 import type {Attempt, Lesson, Quiz} from '../core/types.ts';
 import {questionType} from '../questions/index.ts';
-import {getAttempt, latestAttempt, outcomeOf} from './attemptRows.ts';
+import {attemptFromRow, getAttempt, latestAttempt, outcomeOf, type AttemptRow} from './attemptRows.ts';
 import type {Ctx} from './context.ts';
 import {blocksOf, getLesson} from './lessons.ts';
+import {listConcepts} from './concepts.ts';
+import {memoryOf} from './memory.ts';
+import {LEARNER_SCOPE, latestNote} from './notes.ts';
 import {armOf} from './experiments.ts';
 import {getQuestion, revealOf} from './questions.ts';
 import {isExpired} from './quizzes.ts';
@@ -244,14 +247,70 @@ function questionText(ctx: Ctx, attempt: Attempt): string {
   return `${q.prompt}\nTheir answer: ${q.answer} (${q.score === null ? 'not graded yet' : q.score >= 1 ? 'right' : q.score > 0 ? 'partly right' : 'wrong'}). The answer: ${q.key}. ${q.explanation}`;
 }
 
+/** How much of the learner notes goes in, in characters: enough for how they learn, not a manual. */
+const NOTES_MAX = 4000;
+/** Recent misses: how many, and how far back. */
+const MISSES_MAX = 5;
+const MISSES_DAYS = 30;
+
+/** The concepts a chat is about: the question's, else the lesson's. */
+function chatConceptIds(ctx: Ctx, chat: Chat): string[] {
+  const rows =
+    chat.question_id !== null
+      ? (ctx.db.query('SELECT concept_id FROM question_concepts WHERE question_id = ?').all(chat.question_id) as Array<{concept_id: string}>)
+      : (ctx.db.query('SELECT concept_id FROM lesson_concepts WHERE lesson_id = ?').all(chat.lesson_id ?? '') as Array<{concept_id: string}>);
+  return [...new Set(rows.map(r => r.concept_id))];
+}
+
+function conceptsOf(ctx: Ctx, ids: readonly string[]): ChatConcept[] {
+  return ids
+    .map(id => ctx.db.query('SELECT title, summary, position FROM concepts WHERE id = ?').get(id) as {title: string; summary: string; position: number} | null)
+    .map((row, i) => ({row, id: ids[i]!}))
+    .filter((c): c is {row: {title: string; summary: string; position: number}; id: string} => c.row !== null)
+    .sort((a, b) => a.row.position - b.row.position)
+    .map(({row, id}) => {
+      const memory = memoryOf(ctx, id);
+      return {title: row.title, summary: row.summary, recall: memory === null ? null : Math.round(memory.recall_now * 100) / 100, last_met: memory === null ? null : ctx.dayOf(memory.last_review), lapses: memory?.lapses ?? 0};
+    });
+}
+
+/** Their latest wrong or partly wrong answers on these concepts: never a checkup's, never a voided one, never the one being talked about. */
+function missesOn(ctx: Ctx, ids: readonly string[], except: string | null): ChatMiss[] {
+  if (ids.length === 0) return [];
+  const since = new Date(Date.parse(ctx.now()) - MISSES_DAYS * 86_400_000).toISOString();
+  const rows = ctx.db
+    .query(
+      `SELECT DISTINCT a.* FROM attempts a JOIN question_concepts qc ON qc.question_id = a.question_id
+       WHERE qc.concept_id IN (${ids.map(() => '?').join(', ')}) AND a.context != 'exam' AND a.void = 0
+         AND a.score IS NOT NULL AND a.score < 1 AND a.at >= ? AND a.id != ?
+       ORDER BY a.at DESC LIMIT ?`,
+    )
+    .all(...ids, since, except ?? '', MISSES_MAX) as AttemptRow[];
+  return rows.flatMap(row => {
+    const attempt = attemptFromRow(row);
+    const question = getQuestion(ctx, attempt.question_id);
+    if (question === undefined || question.status === 'exam') return [];
+    return [{prompt: question.prompt, answer: compact(attempt.answer), key: revealOf(question).answer_text, day: ctx.dayOf(attempt.at)}];
+  });
+}
+
 export function chatMaterial(ctx: Ctx, chat: Chat): ChatMaterial {
   const subject = getSubject(ctx, chat.subject_id)!;
   const lesson = chat.lesson_id === null ? undefined : getLesson(ctx, chat.lesson_id);
   const attempt = chat.attempt_id === null ? undefined : getAttempt(ctx, chat.attempt_id);
+  const ids = chatConceptIds(ctx, chat);
+  const notes = latestNote(ctx, LEARNER_SCOPE)?.body ?? '';
   return {
+    today: ctx.today(),
     subject: {title: subject.title, goal: subject.goal},
     lesson: lesson === undefined ? null : {title: lesson.title, objectives: lesson.objectives, blocks: lessonBlocks(ctx, lesson)},
     question: attempt === undefined ? null : chatQuestion(ctx, attempt),
+    notes: notes.length > NOTES_MAX ? `${notes.slice(0, NOTES_MAX)}…` : notes,
+    concepts: conceptsOf(ctx, ids),
+    misses: missesOn(ctx, ids, chat.attempt_id),
+    syllabus: listConcepts(ctx, subject.id)
+      .filter(c => c.status !== 'retired')
+      .map(c => ({title: c.title, taught: c.status === 'introduced' || c.status === 'known'})),
   };
 }
 

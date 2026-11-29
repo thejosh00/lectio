@@ -1,0 +1,145 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`a chat on an answer sees the notes, the concepts in memory, other recent misses and the syllabus, exactly as saved 1`] = `
+"# The material
+
+## Subject: Rust ownership
+The learner's goal: read and change Rust services
+
+## The question they answered
+When is a \`String\` freed?
+
+Type: multiple_choice
+What they were shown:
+{
+ "choices": [
+  {
+   "id": "gc",
+   "md": "When the garbage collector runs"
+  },
+  {
+   "id": "scope",
+   "md": "When its owner goes out of scope"
+  },
+  {
+   "id": "never",
+   "md": "Never; you call free()"
+  }
+ ],
+ "shuffle": false
+}
+Their answer: gc
+It was wrong.
+The answer: When its owner goes out of scope
+Explanation: Values are dropped when their owner goes out of scope.
+Why their pick was wrong: Rust has no garbage collector.
+
+## How this learner learns (the tutor's notes)
+- Learns best from a worked example first.
+- Rushes multiple choice; slow them down.
+
+## The concepts, and how they stand with this learner
+- Ownership: Every value has exactly one owner (met today)
+
+## What they recently got wrong on these concepts
+- 2026-09-12: After \`let s2 = s1;\`, what happens if you use \`s1\`?
+  Their answer: a. The answer: A compile error: \`s1\` was moved.
+- 2026-09-12: What is the variable responsible for freeing a value called?
+  Their answer: the boss. The answer: owner / the owner.
+
+## The lesson that taught it: Ownership: who frees the memory
+Objectives:
+- Explain why Rust needs no garbage collector
+- Predict where a value is dropped
+
+### Block 1 (markdown)
+Every value has exactly one **owner**. When the owner goes out of scope, the value is dropped.
+
+### Block 2 (code)
+\`\`\`rust
+let s1 = String::from("hi");
+let s2 = s1;
+println!("{}", s2);
+\`\`\`
+output:
+hi
+
+### Block 3 (check)
+After \`let s2 = s1;\`, what happens if you use \`s1\`?
+Their answer: a (wrong). The answer: A compile error: \`s1\` was moved. Assignment moves ownership; only one owner may free the buffer.
+
+### Block 4 (callout)
+[Pitfall] \`let s2 = s1\` does not copy the heap data.
+
+## The syllabus, in order
+- Stack and heap (not taught yet)
+- Ownership
+- Moves (not taught yet)
+- Borrowing (not taught yet)
+
+# Their new message
+
+why not the garbage collector?
+
+---
+Reply to their new message."
+`;
+
+exports[`a chat on a lesson sees the same, for the lesson's concepts, exactly as saved 1`] = `
+"# The material
+
+## Subject: Rust ownership
+The learner's goal: read and change Rust services
+
+## How this learner learns (the tutor's notes)
+- Learns best from a worked example first.
+- Rushes multiple choice; slow them down.
+
+## The concepts, and how they stand with this learner
+- Ownership: Every value has exactly one owner (met today)
+
+## What they recently got wrong on these concepts
+- 2026-09-12: After \`let s2 = s1;\`, what happens if you use \`s1\`?
+  Their answer: a. The answer: A compile error: \`s1\` was moved.
+- 2026-09-12: What is the variable responsible for freeing a value called?
+  Their answer: the boss. The answer: owner / the owner.
+- 2026-09-12: When is a \`String\` freed?
+  Their answer: gc. The answer: When its owner goes out of scope.
+
+## The lesson: Ownership: who frees the memory
+Objectives:
+- Explain why Rust needs no garbage collector
+- Predict where a value is dropped
+
+### Block 1 (markdown)
+Every value has exactly one **owner**. When the owner goes out of scope, the value is dropped.
+
+### Block 2 (code)
+\`\`\`rust
+let s1 = String::from("hi");
+let s2 = s1;
+println!("{}", s2);
+\`\`\`
+output:
+hi
+
+### Block 3 (check)
+After \`let s2 = s1;\`, what happens if you use \`s1\`?
+Their answer: a (wrong). The answer: A compile error: \`s1\` was moved. Assignment moves ownership; only one owner may free the buffer.
+
+### Block 4 (callout)
+[Pitfall] \`let s2 = s1\` does not copy the heap data.
+
+## The syllabus, in order
+- Stack and heap (not taught yet)
+- Ownership
+- Moves (not taught yet)
+- Borrowing (not taught yet)
+
+# Their new message
+
+I still mix up moves and copies
+
+---
+Reply to their new message."
+`;
