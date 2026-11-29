@@ -18,17 +18,29 @@ export function aboutLine(kind: string, note: string): string {
 const QUIZ_LABEL: Record<string, string> = {daily: 'Quiz', placement: 'Placement quiz', practice: 'Practice', exam: 'Checkup'};
 
 function quizLine(q: TodayQuiz): string {
-  const parts = Object.entries(q.counts).map(([role, n]) => `${n} ${role === 'probe' || role === 'exam' ? 'questions' : role}`);
+  const parts = Object.entries(q.counts).map(([role, n]) => `${n} ${role === 'probe' || role === 'exam' ? 'questions' : role === 'review' ? (n === 1 ? 'review' : 'reviews') : role}`);
   return `${parts.join(' · ')} · ~${q.estimate_minutes} min`;
 }
 
-function QuizRow({quiz}: {quiz: TodayQuiz}) {
+/**
+ * Practice can be taken more than once a day: what didn't fit in the first (practice_max) is
+ * still due after it. So the first one today is "Today's practice" once done, and any after it
+ * "More practice". Only today's finished quizzes are listed, so done means today.
+ */
+function quizLabel(quiz: TodayQuiz, all: readonly TodayQuiz[]): string {
+  if (quiz.kind !== 'practice') return QUIZ_LABEL[quiz.kind] ?? 'Quiz';
+  // Quizzes come oldest first, and a new practice can't start while one is unfinished.
+  if (all.find(q => q.kind === 'practice') !== quiz) return 'More practice';
+  return quiz.state === 'finished' ? "Today's practice" : 'Practice';
+}
+
+function QuizRow({quiz, all}: {quiz: TodayQuiz; all: readonly TodayQuiz[]}) {
   const done = quiz.state === 'finished';
   return (
     <div className="row" style={{marginTop: 10}}>
       <div style={{flex: 1, minWidth: 0}}>
         <div>
-          <strong>{QUIZ_LABEL[quiz.kind] ?? 'Quiz'}</strong> <span className="small-text muted">{quizLine(quiz)}</span>
+          <strong>{quizLabel(quiz, all)}</strong> <span className="small-text muted">{quizLine(quiz)}</span>
         </div>
         {quiz.blocked !== null && !done && <div className="small-text muted">{quiz.blocked}</div>}
         {done && <div className="small-text muted">Done: {pct(quiz.progress.score)}</div>}
@@ -154,21 +166,26 @@ export function TodayView() {
           )}
           {s.waiting !== null && <p className="small-text muted" style={{marginBottom: 0}}>{s.waiting.message}</p>}
           {s.quizzes.map(q => (
-            <QuizRow key={q.id} quiz={q} />
+            <QuizRow key={q.id} quiz={q} all={s.quizzes} />
           ))}
-          {s.practice_due > 0 && !s.quizzes.some(q => q.kind === 'practice' && q.state !== 'finished') && (
-            <div className="row" style={{marginTop: 10}}>
-              <div style={{flex: 1}}>
-                <strong>Practice</strong>{' '}
-                <span className="small-text muted">
-                  {s.practice_due} review{s.practice_due === 1 ? '' : 's'} due
-                </span>
+          {s.practice_due > 0 && !s.quizzes.some(q => q.kind === 'practice' && q.state !== 'finished') && (() => {
+            // After a practice today, what is still due is what didn't fit in it (practice_max), so it reads as more.
+            const again = s.quizzes.some(q => q.kind === 'practice' && q.state === 'finished');
+            return (
+              <div className="row" style={{marginTop: 10}}>
+                <div style={{flex: 1}}>
+                  <strong>{again ? 'More practice' : 'Practice'}</strong>{' '}
+                  <span className="small-text muted">
+                    {s.practice_due}
+                    {again ? ' more' : ''} review{s.practice_due === 1 ? '' : 's'} due
+                  </span>
+                </div>
+                <button type="button" className="small" onClick={() => void practice(s.subject.id)}>
+                  {again ? 'Practice again' : 'Practice'}
+                </button>
               </div>
-              <button type="button" className="small" onClick={() => void practice(s.subject.id)}>
-                Practice
-              </button>
-            </div>
-          )}
+            );
+          })()}
         </div>
       ))}
     </div>
