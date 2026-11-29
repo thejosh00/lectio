@@ -15,6 +15,7 @@ import {VERSION} from '../version.ts';
 import {compile, errorResponse, json, readBody, whose, type CompiledRoute, type Route} from './http.ts';
 import {assetRoutes} from './routes/assets.ts';
 import {attemptRoutes} from './routes/attempts.ts';
+import {chatRoutes} from './routes/chats.ts';
 import {examRoutes} from './routes/exams.ts';
 import {experimentRoutes} from './routes/experiments.ts';
 import {feedbackRoutes} from './routes/feedback.ts';
@@ -45,6 +46,7 @@ const ROUTES: Route[] = [
   ...examRoutes,
   ...experimentRoutes,
   ...settingsRoutes,
+  ...chatRoutes,
 ];
 
 const COMPILED: CompiledRoute[] = ROUTES.map(compile);
@@ -77,6 +79,7 @@ export async function handleApi(ctx: Ctx, request: Request, url: URL, log: (line
       if (route.method === 'GET' && !readers.includes(ctx.role)) throw refused(`Reading ${route.path}`, whose(readers));
       const body = await readBody(request);
       const result = await route.handler(ctx, {params, query: url.searchParams, body, request});
+      if (result instanceof Response) return result;
       return json({ok: true, ...result});
     } catch (error) {
       const failed = error instanceof AppError ? error : new AppError(`internal error: ${describe(error)}`, EXIT_ERROR, {}, 500);

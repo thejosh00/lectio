@@ -361,6 +361,33 @@ const MIGRATIONS: string[] = [
   -- The otto change a build went back as ('<run>/<n>'): it is reviewed and landed there.
   ALTER TABLE proposals ADD COLUMN otto_change TEXT;
   `,
+  `
+  -- M28: the learner's chat. A chat is about one lesson, or one answered question (its attempt).
+  -- Its messages are the only record of what was said: each turn sends the whole transcript.
+  CREATE TABLE chats (
+    id          TEXT PRIMARY KEY,
+    subject_id  TEXT NOT NULL REFERENCES subjects(id),
+    target      TEXT NOT NULL,
+    lesson_id   TEXT REFERENCES lessons(id),
+    attempt_id  TEXT REFERENCES attempts(id),
+    question_id TEXT REFERENCES questions(id),
+    started     TEXT NOT NULL,
+    changed     TEXT NOT NULL
+  );
+  CREATE INDEX chats_by_lesson ON chats(lesson_id);
+  CREATE INDEX chats_by_question ON chats(question_id);
+  CREATE TABLE chat_messages (
+    chat_id     TEXT NOT NULL REFERENCES chats(id),
+    seq         INTEGER NOT NULL,
+    role        TEXT NOT NULL,
+    text        TEXT NOT NULL,
+    at          TEXT NOT NULL,
+    model       TEXT,
+    seconds     REAL,
+    error       TEXT,
+    PRIMARY KEY (chat_id, seq)
+  );
+  `,
 ];
 
 export interface OpenOptions {

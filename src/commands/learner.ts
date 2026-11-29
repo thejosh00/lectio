@@ -239,6 +239,38 @@ export const learnerCommands: CommandDef[] = [
     human: () => 'asked; the tutor answers on its next run (within the hour)',
   },
   {
+    name: 'chat',
+    audience: 'learner',
+    summary: 'talk with the tutor about a lesson or an answer you gave, and get a reply now',
+    usage: 'lectio chat lesson|answer <id> "<message>"  ·  lectio chat --continue <chat> "<message>"',
+    values: ['continue'],
+    build: args => {
+      const usage = 'lectio chat lesson|answer <id> "<message>", or lectio chat --continue <chat> "<message>"';
+      const going = flagValue(args, 'continue');
+      if (going !== undefined) return {method: 'POST', path: `/api/chats/${enc(going)}/messages`, body: {text: need(args.positional.join(' '), usage)}};
+      const [kind, ref, ...words] = args.positional;
+      const target = kind === 'answer' || kind === 'attempt' ? 'attempt' : kind === 'lesson' ? 'lesson' : undefined;
+      return {method: 'POST', path: '/api/chats', body: {target: need(target, usage), ref: need(ref, usage), text: need(words.join(' '), usage)}};
+    },
+    human: body => {
+      const reply = body['reply'] as {text: string; error: string | null};
+      const chat = body['chat'] as {id: string};
+      const lines = reply.error === null ? [reply.text] : [...(reply.text === '' ? [] : [reply.text, '']), `(no full reply: ${reply.error})`];
+      return [...lines, '', `To go on: lectio chat --continue ${chat.id} "…"`];
+    },
+  },
+  {
+    name: 'chat show',
+    audience: 'anyone',
+    summary: 'a chat, every message in order',
+    usage: 'lectio chat show <chat>',
+    build: args => ({method: 'GET', path: `/api/chats/${enc(need(args.positional[0], 'lectio chat show <chat>'))}`}),
+    human: body => {
+      const chat = body['chat'] as {id: string; about: string; messages: Array<{role: string; text: string; error: string | null}>};
+      return [`About: ${chat.about}`, '', ...chat.messages.flatMap(m => [`${m.role === 'learner' ? 'You' : 'Tutor'}: ${m.text}${m.error === null ? '' : ` (${m.error})`}`, ''])];
+    },
+  },
+  {
     name: 'dispute',
     audience: 'learner',
     summary: '"I was right": a typed answer marked wrong becomes right, and the tutor widens the key',

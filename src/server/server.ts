@@ -220,6 +220,8 @@ export function startServer(options: ServeOptions): RunningServer {
         const caller = callerOf(db, request);
         if (caller === undefined) return unauthorized();
         const url = new URL(request.url);
+        // A chat reply can think for longer than the idle timeout before its first byte (M28).
+        if (request.method === 'POST' && url.pathname.startsWith('/api/chats')) server.timeout(request, 0);
         const response = await handleApi(new Ctx(deps, caller.actor), request, url, options.log);
         return response ?? errorResponse(new AppError(`no such endpoint: ${request.method} ${url.pathname}`, EXIT_NOT_FOUND));
       }),

@@ -1,0 +1,239 @@
+/**
+ * The learner's chat (M28, PLAN.md §20): conversations about one lesson, or about one question the
+ * learner has answered (its attempt). The model that answers is run by `src/server/chat.ts`; this
+ * keeps the transcript and decides what a chat may be about.
+ *
+ * What a chat may never touch is decided here, not in the page: a checkup question, a question the
+ * learner hasn't answered, and anything at all while a checkup is open (I5's spirit for the learner:
+ * a checkup is answered without help).
+ */
+import {blockType} from '../blocks/index.ts';
+import {chatPrompt, type ChatBlock, type ChatMaterial, type ChatQuestion, type ChatTurn} from '../core/chatContext.ts';
+import {AppError, EXIT_USAGE, notFound, usageError} from '../core/errors.ts';
+import type {Attempt, Lesson, Quiz} from '../core/types.ts';
+import {questionType} from '../questions/index.ts';
+import {getAttempt, latestAttempt, outcomeOf} from './attemptRows.ts';
+import type {Ctx} from './context.ts';
+import {blocksOf, getLesson} from './lessons.ts';
+import {armOf} from './experiments.ts';
+import {getQuestion, revealOf} from './questions.ts';
+import {isExpired} from './quizzes.ts';
+import {resolveId} from './refs.ts';
+import {getSetting} from './settings.ts';
+import {getSubject} from './subjects.ts';
+
+export const CHAT_TARGETS = ['lesson', 'attempt'] as const;
+export type ChatTarget = (typeof CHAT_TARGETS)[number];
+
+/** The longest message the learner may send, in characters. */
+export const CHAT_MESSAGE_MAX = 4000;
+
+export interface Chat {
+  id: string;
+  subject_id: string;
+  target: ChatTarget;
+  lesson_id: string | null;
+  attempt_id: string | null;
+  question_id: string | null;
+  started: string;
+  changed: string;
+}
+
+export interface ChatMessage {
+  seq: number;
+  role: 'learner' | 'tutor';
+  text: string;
+  at: string;
+  model: string | null;
+  seconds: number | null;
+  error: string | null;
+}
+
+export interface ChatDetail extends Chat {
+  /** What the chat is about, for the panel's "About: …". */
+  about: string;
+  messages: ChatMessage[];
+}
+
+const refusedChat = (message: string) => new AppError(message, EXIT_USAGE, {refused: true}, 403);
+
+export function requireChatOn(ctx: Ctx): void {
+  if (getSetting(ctx.db, 'chat') === 'off') throw refusedChat('the chat is off; turn it on with "lectio settings set chat on"');
+}
+
+/** While a checkup is open, the chat answers nothing: a checkup is done without help. */
+export function refuseWhileCheckupOpen(ctx: Ctx): void {
+  const open = (ctx.db.query("SELECT * FROM quizzes WHERE kind = 'exam' AND state = 'open'").all() as Quiz[]).filter(quiz => !isExpired(ctx, quiz));
+  if (open.length > 0) throw refusedChat('finish the checkup first: it is done without help, so the chat waits until it is finished');
+}
+
+function attemptTarget(ctx: Ctx, ref: string): Attempt {
+  const attempt = getAttempt(ctx, resolveId(ctx, 'attempt', ref));
+  if (attempt === undefined) throw notFound(`no answer "${ref}"`);
+  const question = getQuestion(ctx, attempt.question_id);
+  if (attempt.context === 'exam' || question === undefined || question.status === 'exam') throw refusedChat('a checkup question is answered without help, and the chat never sees one');
+  if (attempt.void) throw refusedChat('that answer was voided with its question');
+  return attempt;
+}
+
+function lessonTarget(ctx: Ctx, ref: string): Lesson {
+  const lesson = getLesson(ctx, resolveId(ctx, 'lesson', ref));
+  if (lesson === undefined) throw notFound(`no lesson "${ref}"`);
+  return lesson;
+}
+
+/** Start a chat about a lesson or an answered question. */
+export function openChat(ctx: Ctx, input: {target: string | undefined; ref: string | undefined}): Chat {
+  requireChatOn(ctx);
+  refuseWhileCheckupOpen(ctx);
+  const target = input.target as ChatTarget;
+  if (!CHAT_TARGETS.includes(target)) throw usageError(`a chat is about a lesson or an answer: target must be ${CHAT_TARGETS.join(' or ')}`);
+  const ref = input.ref ?? '';
+  let row: Omit<Chat, 'id' | 'started' | 'changed'>;
+  if (target === 'lesson') {
+    const lesson = lessonTarget(ctx, ref);
+    row = {subject_id: lesson.subject_id, target, lesson_id: lesson.id, attempt_id: null, question_id: null};
+  } else {
+    const attempt = attemptTarget(ctx, ref);
+    const question = getQuestion(ctx, attempt.question_id)!;
+    row = {subject_id: question.subject_id, target, lesson_id: question.lesson_id ?? attempt.lesson_id, attempt_id: attempt.id, question_id: question.id};
+  }
+  const chat: Chat = {id: ctx.newId(), ...row, started: ctx.now(), changed: ctx.now()};
+  ctx.db
+    .query('INSERT INTO chats (id, subject_id, target, lesson_id, attempt_id, question_id, started, changed) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(chat.id, chat.subject_id, chat.target, chat.lesson_id, chat.attempt_id, chat.question_id, chat.started, chat.changed);
+  ctx.event('chat', chat.id, {kind: 'opened', target: chat.target});
+  return chat;
+}
+
+export function getChat(ctx: Ctx, id: string): Chat | undefined {
+  return (ctx.db.query('SELECT * FROM chats WHERE id = ?').get(id) as Chat | null) ?? undefined;
+}
+
+export function resolveChat(ctx: Ctx, ref: string | undefined): Chat {
+  const id = ref?.trim() ?? '';
+  const exact = id === '' ? undefined : getChat(ctx, id);
+  if (exact !== undefined) return exact;
+  const matches = id === '' ? [] : (ctx.db.query('SELECT id FROM chats WHERE id LIKE ? LIMIT 2').all(`${id}%`) as Array<{id: string}>);
+  if (matches.length === 1) return getChat(ctx, matches[0]!.id)!;
+  if (matches.length > 1) throw usageError(`"${id}" matches more than one chat; give more of its id`);
+  throw notFound(`no chat "${ref}"`);
+}
+
+export function messagesOf(ctx: Ctx, chatId: string): ChatMessage[] {
+  return ctx.db.query('SELECT seq, role, text, at, model, seconds, error FROM chat_messages WHERE chat_id = ? ORDER BY seq').all(chatId) as ChatMessage[];
+}
+
+export function addMessage(ctx: Ctx, chat: Chat, message: {role: 'learner' | 'tutor'; text: string; model?: string | null; seconds?: number | null; error?: string | null}): ChatMessage {
+  const seq = ((ctx.db.query('SELECT MAX(seq) AS n FROM chat_messages WHERE chat_id = ?').get(chat.id) as {n: number | null}).n ?? 0) + 1;
+  const row: ChatMessage = {seq, role: message.role, text: message.text, at: ctx.now(), model: message.model ?? null, seconds: message.seconds ?? null, error: message.error ?? null};
+  ctx.db
+    .query('INSERT INTO chat_messages (chat_id, seq, role, text, at, model, seconds, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(chat.id, row.seq, row.role, row.text, row.at, row.model, row.seconds, row.error);
+  ctx.db.query('UPDATE chats SET changed = ? WHERE id = ?').run(row.at, chat.id);
+  ctx.event('chat', chat.id, {kind: 'message', seq: row.seq, role: row.role});
+  return row;
+}
+
+/** A message the learner may send: trimmed, not empty, not huge. */
+export function checkMessage(text: string | undefined): string {
+  const clean = text?.trim() ?? '';
+  if (clean === '') throw usageError('say what you want to ask: the message is empty');
+  if (clean.length > CHAT_MESSAGE_MAX) throw usageError(`the message is ${clean.length} characters; keep it under ${CHAT_MESSAGE_MAX}`);
+  return clean;
+}
+
+function aboutOf(ctx: Ctx, chat: Chat): string {
+  if (chat.target === 'attempt' && chat.question_id !== null) return getQuestion(ctx, chat.question_id)?.prompt ?? 'a question';
+  return chat.lesson_id === null ? 'a lesson' : (getLesson(ctx, chat.lesson_id)?.title ?? 'a lesson');
+}
+
+export function chatDetail(ctx: Ctx, chat: Chat): ChatDetail {
+  return {...chat, about: aboutOf(ctx, chat), messages: messagesOf(ctx, chat.id)};
+}
+
+/** Chats about a lesson or a question, newest first. */
+export function listChats(ctx: Ctx, filter: {lesson?: string | null; question?: string | null; attempt?: string | null}): ChatDetail[] {
+  const where: string[] = [];
+  const args: string[] = [];
+  if (filter.lesson) {
+    where.push("lesson_id = ? AND target = 'lesson'");
+    args.push(resolveId(ctx, 'lesson', filter.lesson));
+  }
+  if (filter.question) {
+    where.push('question_id = ?');
+    args.push(resolveId(ctx, 'question', filter.question));
+  }
+  if (filter.attempt) {
+    const attempt = getAttempt(ctx, resolveId(ctx, 'attempt', filter.attempt));
+    where.push('question_id = ?');
+    args.push(attempt?.question_id ?? '');
+  }
+  const rows = ctx.db.query(`SELECT * FROM chats${where.length === 0 ? '' : ` WHERE ${where.join(' AND ')}`} ORDER BY changed DESC LIMIT 50`).all(...args) as Chat[];
+  return rows.map(chat => chatDetail(ctx, chat));
+}
+
+// --- what the model reads --------------------------------------------------------------
+
+/** A lesson's blocks as text, as the learner sees them (their arm only), inline checks they haven't answered left blank. */
+function lessonBlocks(ctx: Ctx, lesson: Lesson): ChatBlock[] {
+  const arm = armOf(ctx, lesson.id);
+  return blocksOf(ctx, lesson.id)
+    .filter(block => block.arm === null || block.arm === arm)
+    .map(block => {
+      if (block.type === 'question' && typeof block.body['question_id'] === 'string') {
+        const question = getQuestion(ctx, block.body['question_id']);
+        const attempt = question === undefined ? undefined : latestAttempt(ctx, question.id, {lessonId: lesson.id});
+        if (question === undefined || attempt === undefined) return {type: 'check', text: "An inline check the learner hasn't answered yet. Don't discuss it or hint at its answer."};
+        return {type: 'check', text: questionText(ctx, attempt)};
+      }
+      const type = blockType(block.type);
+      return {type: block.type, text: type?.plainText(block.body) ?? `[${block.type}]`};
+    });
+}
+
+function compact(value: unknown): string {
+  return typeof value === 'string' ? value : JSON.stringify(value);
+}
+
+function chatQuestion(ctx: Ctx, attempt: Attempt): ChatQuestion {
+  const question = getQuestion(ctx, attempt.question_id)!;
+  const type = questionType(question.type);
+  const outcome = outcomeOf(ctx, attempt, question);
+  const reveal = revealOf(question);
+  const shown = type === undefined ? {} : type.learnerBody(question.body);
+  return {
+    prompt: question.prompt,
+    type: question.type,
+    shown: Object.keys(shown).length === 0 ? '' : JSON.stringify(shown, null, 1),
+    answer: compact(attempt.answer),
+    score: attempt.score,
+    key: reveal.answer_text,
+    explanation: reveal.explanation,
+    why: outcome.why ?? null,
+  };
+}
+
+function questionText(ctx: Ctx, attempt: Attempt): string {
+  const q = chatQuestion(ctx, attempt);
+  return `${q.prompt}\nTheir answer: ${q.answer} (${q.score === null ? 'not graded yet' : q.score >= 1 ? 'right' : q.score > 0 ? 'partly right' : 'wrong'}). The answer: ${q.key}. ${q.explanation}`;
+}
+
+export function chatMaterial(ctx: Ctx, chat: Chat): ChatMaterial {
+  const subject = getSubject(ctx, chat.subject_id)!;
+  const lesson = chat.lesson_id === null ? undefined : getLesson(ctx, chat.lesson_id);
+  const attempt = chat.attempt_id === null ? undefined : getAttempt(ctx, chat.attempt_id);
+  return {
+    subject: {title: subject.title, goal: subject.goal},
+    lesson: lesson === undefined ? null : {title: lesson.title, objectives: lesson.objectives, blocks: lessonBlocks(ctx, lesson)},
+    question: attempt === undefined ? null : chatQuestion(ctx, attempt),
+  };
+}
+
+/** The stdin for the next turn: the material, the transcript (failed replies left out), and the new message. */
+export function promptFor(ctx: Ctx, chat: Chat, message: string): string {
+  const transcript: ChatTurn[] = messagesOf(ctx, chat.id)
+    .filter(m => m.error === null)
+    .map(m => ({role: m.role, text: m.text}));
+  return chatPrompt(chatMaterial(ctx, chat), transcript, message);
+}

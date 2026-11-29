@@ -6,7 +6,7 @@
  */
 import type {Database} from 'bun:sqlite';
 
-export type EventEntity = 'subject' | 'concept' | 'lesson' | 'block' | 'quiz' | 'question' | 'attempt' | 'feedback' | 'note' | 'run' | 'proposal' | 'settings' | 'asset' | 'exam';
+export type EventEntity = 'subject' | 'concept' | 'lesson' | 'block' | 'quiz' | 'question' | 'attempt' | 'feedback' | 'note' | 'run' | 'proposal' | 'settings' | 'asset' | 'exam' | 'chat';
 
 export interface StoredEvent {
   seq: number;

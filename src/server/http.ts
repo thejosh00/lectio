@@ -14,7 +14,8 @@ export interface ApiRequest {
   request: Request;
 }
 
-export type Handler = (ctx: Ctx, req: ApiRequest) => Promise<Record<string, unknown>> | Record<string, unknown>;
+/** Fields for the success envelope; or, for the one route that streams (a chat reply), the Response itself. */
+export type Handler = (ctx: Ctx, req: ApiRequest) => Promise<Record<string, unknown> | Response> | Record<string, unknown> | Response;
 
 export interface Route {
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';

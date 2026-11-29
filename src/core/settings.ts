@@ -56,6 +56,9 @@ export const SETTINGS: Record<string, SettingSpec> = {
   exam_min_age_days: {default: '3', summary: 'days since a concept was introduced before a checkup may ask about it', validate: integer(0)},
   playbook_max_bytes: {default: '16384', summary: "the tutor's playbook (how it teaches), in bytes", validate: integer(256)},
   playbook_min_days: {default: '3', summary: 'days between changes the tutor makes to its playbook', validate: integer(0)},
+  chat: {default: 'on', summary: 'the chat on lessons and answered questions: on or off', validate: value => (value === 'on' || value === 'off' ? undefined : 'must be on or off')},
+  chat_model: {default: 'sonnet', summary: 'the model the chat asks, as `claude --model` takes it: sonnet, opus, haiku, or a full id'},
+  claude_path: {default: undefined, summary: 'the `claude` the chat runs (default: found on PATH, then ~/.local/bin/claude)'},
   exam_expire_days: {default: '3', summary: "days a checkup waits to be finished before it's skipped", validate: integer(1)},
 };
 

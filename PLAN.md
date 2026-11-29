@@ -1809,6 +1809,10 @@ they don't break the measures. M31 changes what the tutor does.
 `POST /api/chats` opens one and `POST /api/chats/:id/messages` sends a turn and streams the reply in
 its own response, not the shared event stream. Both are learner-only. `lectio chat <lesson|question>`
 in the CLI, so it can be tested without a browser.
+*Built 2026-11-29* (branch `lectio/n28-chat`). Under launchd, `claude` signed in from the keychain
+with no token, and was found at `~/.local/bin/claude` though the service's PATH lacks it: the first
+streamed word came at about 2.5 s. M30's refusals (checkup questions, an open checkup, unanswered
+inline checks) were built here too, since a chat that could see a checkup shouldn't ship even briefly.
 *Done when:* a turn streams a reply through `lectio serve` run as the launchd service, not only from
 a shell; a missing `claude`, or one that isn't signed in, gives a plain message naming what to fix,
 not a hang; a turn is killed at the timeout and when the client disconnects; and a test with a fake
