@@ -4,7 +4,7 @@
  * grading itself — but the tutor writes the reply.
  */
 
-export const FEEDBACK_TARGETS = ['lesson', 'block', 'question', 'attempt', 'quiz', 'subject'] as const;
+export const FEEDBACK_TARGETS = ['lesson', 'block', 'question', 'attempt', 'quiz', 'subject', 'chat'] as const;
 export type FeedbackTarget = (typeof FEEDBACK_TARGETS)[number];
 
 export const LESSON_RATINGS = ['clear', 'confusing', 'too_easy', 'too_hard', 'too_long', 'too_short', 'loved', 'boring'] as const;
@@ -18,6 +18,8 @@ export const FEEDBACK_KINDS: Readonly<Record<FeedbackTarget, readonly string[]>>
   attempt: ['dispute'],
   quiz: ['too_easy', 'too_hard', 'too_long', 'too_short', 'great', 'comment'],
   subject: ['slower', 'faster', 'more_practice', 'more_depth', 'more_examples', 'more_visuals', 'comment'],
+  // M31: a chat reply marked wrong. Made by tapping "Wrong" on the reply, not through `lectio feedback`.
+  chat: ['wrong'],
 };
 
 /** What a person sees on the chip. */

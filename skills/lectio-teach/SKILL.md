@@ -71,6 +71,11 @@ From `unresolved_flags`, `unanswered_asks` and each subject's `widget_errors`:
   `regex`) with `question fix`, without voiding — the dispute already counted it right. If not,
   reply `--resolved disagreed` and explain.
 - **`ask`:** `lectio reply <id> --body "…"`. Answer what they asked in a few connected sentences; say where a coming lesson goes deeper.
+- **`wrong` on a chat reply** (target `chat`; `about` holds the reply and what they had asked): the chat
+  answered them live, without you. Check the reply as you would a block. If it was wrong, reply with the
+  correct account, short and plain — it shows under that reply in their chat, and the chat reads it on its
+  next turn. If it was right, reply `--resolved disagreed` and say why, kindly. If a lesson block misled
+  the chat too, fix the block as for `wrong` above.
 
 A `confusing`, `too_hard` or similar rating isn't a flag to resolve: it shapes what you write next.
 
@@ -78,6 +83,11 @@ A `confusing`, `too_hard` or similar rating isn't a flag to resolve: it shapes w
 
 - **Re-grade** every free response in `regrade` with `lectio grade <attempt> --score 0..1 --note "…"`,
   against the model answer and rubric, honestly in both directions. The learner's own grade stays.
+- **Read the chats** (`chats_since_last_run`): the learner explaining, in their own words, what didn't
+  make sense, and the chat working out which part was missing. Treat each as you would a misconception
+  tag with a transcript attached: name the gap in the learner notes when it recurs, bring the concept
+  back sooner, and if a block of yours caused it, fix the block. A chat isn't a flag to resolve, and the
+  chat's replies are not yours: never quote them as what you taught.
 - **Read your surprises first** (`measures.predictions.surprises`, and `predicted` beside each answer in
   `attempts_since_last_run`): each is something you believed about the learner that was wrong — you
   were sure of a right answer that missed, or of a miss that was right. Work out what you got wrong
@@ -123,6 +133,7 @@ A `confusing`, `too_hard` or similar rating isn't a flag to resolve: it shapes w
   Seed 9: the "Writing that reads the first time" section, and "Fit the budget by teaching less" in "A lesson".
   Seed 10: "Teach on real material" in "A lesson", and "Show what the learner will have to judge" in
   "Pictures and media". When you fold it in, also add the `Material` line (step 5) to each active subject's plan.
+  Seed 11: reading the learner's chats, in "The learner's voice".
 
 ## 5. Plan
 

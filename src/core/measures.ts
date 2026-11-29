@@ -761,3 +761,21 @@ export function load(input: {budget: number; lessonSeconds: ReadonlyArray<{day: 
     skip_reasons: input.skipReasons,
   };
 }
+
+// --- the chat (M31) ------------------------------------------------------------------------
+
+/**
+ * Retention on delayed reviews of concepts the learner had chatted about before the review, beside
+ * those of concepts never chatted about by then. Not cause: the learner chats about what's hard.
+ * A review with some concepts chatted about and some not counts as after a chat.
+ */
+export function chatRetention(attempts: readonly AttemptFact[], firstChat: ReadonlyMap<string, string>, gapHours: number): {after_chat: Rate; without_chat: Rate} {
+  const reviews = attempts.filter(a => isDelayedReview(a, gapHours));
+  const chatted = (a: AttemptFact) => a.concepts.some(c => {
+    const at = firstChat.get(c);
+    return at !== undefined && at < a.at;
+  });
+  const after = reviews.filter(chatted);
+  const without = reviews.filter(a => !chatted(a));
+  return {after_chat: rate(after.filter(retained).length, after.length), without_chat: rate(without.filter(retained).length, without.length)};
+}

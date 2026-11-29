@@ -7,6 +7,7 @@
 import {addDaysIso} from '../core/time.ts';
 import type {Feedback, Subject} from '../core/types.ts';
 import {awaitingRegrade} from './attempts.ts';
+import {chatsSince, chatFlagAbout} from './chats.ts';
 import {listConcepts} from './concepts.ts';
 import type {Ctx} from './context.ts';
 import {contractVersion} from './contract.ts';
@@ -50,6 +51,8 @@ function aboutOf(ctx: Ctx, f: Feedback): Record<string, unknown> {
       const row = ctx.db.query('SELECT title, day FROM lessons WHERE id = ?').get(f.target_id) as Record<string, unknown> | null;
       return {lesson_id: f.target_id, ...(row ?? {})};
     }
+    case 'chat':
+      return chatFlagAbout(ctx, f);
     default:
       return {[`${f.target}_id`]: f.target_id};
   }
@@ -216,6 +219,8 @@ export function agentContext(ctx: Ctx, subjectId?: string) {
     feedback_since_last_run: feedbackJson(ctx, inScope(listFeedback(ctx, {since}))),
     unresolved_flags: feedbackJson(ctx, inScope(unresolvedFlags(ctx))),
     unanswered_asks: feedbackJson(ctx, inScope(unansweredAsks(ctx))),
+    // M31: the learner's chats since the last run, whole: their own account of what didn't make sense.
+    chats_since_last_run: chatsSince(ctx, since, subjectId),
     recent_runs: listRuns(ctx, 3, ctx.actor).map(r => ({id: r.id, started: r.started, finished: r.finished, outcome: r.outcome, made: r.made, retro: r.retro, summary: r.summary})),
     open_run: openRunOf(ctx)?.id ?? null,
     contract_version: version,

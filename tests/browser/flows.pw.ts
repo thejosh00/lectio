@@ -327,3 +327,15 @@ test('no chat on a checkup, and none anywhere while one is open', async ({lectio
   // That refusal is the one complaint this test expects.
   complaints.splice(0, complaints.length, ...complaints.filter(c => !/\/api\/chats|status of 403/.test(c)));
 });
+
+test("the tutor's answer to a reply marked wrong shows under that reply", async ({lectio, signedIn: page}, testInfo) => {
+  const {lesson} = await lectio.seed('chat-flagged');
+  await page.goto(`${lectio.url}/#/lesson/${lesson}`);
+  await page.getByRole('heading', {name: 'Ownership: who frees the memory'}).waitFor();
+  await askButton(page).click();
+  const dialog = chatDialog(page);
+  await expect(dialog.getByRole('button', {name: 'Wrong'})).toHaveAttribute('aria-pressed', 'true');
+  await expect(dialog).toContainText('Your tutor, correcting this reply');
+  await expect(dialog).toContainText('then s1 can no longer be used');
+  await pageHolds(page, testInfo, 'chat-flagged');
+});

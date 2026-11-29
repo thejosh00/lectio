@@ -6,6 +6,7 @@
 import {
   approachOutcomes,
   calibration,
+  chatRetention,
   examOutcomes,
   experimentOutcomes,
   load,
@@ -441,6 +442,48 @@ export interface ProgressReport {
   throughput: ReturnType<typeof throughputReport>;
   /** What each block type does for the learner: retention with and without it, engagement, and the experiments that tested it (M16). */
   media: ReturnType<typeof mediaOutcomes>;
+  /** The learner's chats (M31): how much, on which concepts, replies marked wrong, and retention after a chat beside without. */
+  chats: ReturnType<typeof chatsReport>;
+}
+
+/** M31: the chat, counted. Concepts by key; retention on delayed reviews after a chat on the concept, beside without. */
+function chatsReport(ctx: Ctx, facts: readonly AttemptFact[], gap: number, subjectId?: string) {
+  const scope = subjectId === undefined ? '' : ' WHERE c.subject_id = ?';
+  const args = subjectId === undefined ? [] : [subjectId];
+  const totals = ctx.db
+    .query(
+      `SELECT COUNT(*) AS chats, COALESCE(SUM(c.seconds), 0) AS seconds,
+         (SELECT COUNT(*) FROM chat_messages m JOIN chats c ON c.id = m.chat_id WHERE m.role = 'learner'${subjectId === undefined ? '' : ' AND c.subject_id = ?'}) AS turns,
+         (SELECT COUNT(*) FROM chat_messages m JOIN chats c ON c.id = m.chat_id WHERE m.reaction = 'wrong'${subjectId === undefined ? '' : ' AND c.subject_id = ?'}) AS wrong_replies
+       FROM chats c${scope}`,
+    )
+    .get(...args, ...args, ...args) as {chats: number; seconds: number; turns: number; wrong_replies: number};
+  // Each chat's concepts: an answered question's, else its lesson's.
+  const rows = ctx.db
+    .query(
+      `SELECT c.id, c.started, COALESCE(qc.concept_id, lc.concept_id) AS concept_id,
+         (SELECT COUNT(*) FROM chat_messages m WHERE m.chat_id = c.id AND m.role = 'learner') AS turns
+       FROM chats c
+       LEFT JOIN question_concepts qc ON c.question_id IS NOT NULL AND qc.question_id = c.question_id
+       LEFT JOIN lesson_concepts lc ON c.question_id IS NULL AND lc.lesson_id = c.lesson_id${scope}`,
+    )
+    .all(...args) as Array<{id: string; started: string; concept_id: string | null; turns: number}>;
+  const first = new Map<string, string>();
+  const byConcept = new Map<string, {chats: number; turns: number; last: string}>();
+  for (const row of rows) {
+    if (row.concept_id === null || row.turns === 0) continue;
+    if (!first.has(row.concept_id) || row.started < first.get(row.concept_id)!) first.set(row.concept_id, row.started);
+    const entry = byConcept.get(row.concept_id) ?? {chats: 0, turns: 0, last: row.started};
+    entry.chats += 1;
+    entry.turns += row.turns;
+    if (row.started > entry.last) entry.last = row.started;
+    byConcept.set(row.concept_id, entry);
+  }
+  return {
+    ...totals,
+    by_concept: [...byConcept.entries()].map(([id, e]) => ({concept_id: id, key: conceptKey(ctx, id), ...e})).sort((a, b) => b.turns - a.turns),
+    ...chatRetention(facts, first, gap),
+  };
 }
 
 function conceptKey(ctx: Ctx, id: string): string {
@@ -508,6 +551,7 @@ export function progressReport(ctx: Ctx, subjectId?: string): ProgressReport {
     self_scored: selfScoredReport(ctx, subjectId),
     throughput: throughputReport(ctx, facts, subjectId),
     media: mediaOutcomes(intros, blocks, facts, gap, experimentMedia(ctx, experiments)),
+    chats: chatsReport(ctx, facts, gap, subjectId),
     concepts: {
       total: conceptRows.filter(c => c.status !== 'retired').length,
       introduced: conceptRows.filter(c => c.status === 'introduced').length,

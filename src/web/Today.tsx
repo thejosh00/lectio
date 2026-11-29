@@ -8,7 +8,8 @@ import {Markdown} from './markdown.tsx';
 import {dayLabel, go, pct, useLoad, useShared} from './state.ts';
 
 /** What a reply is answering, in a line: "You asked: …", "You flagged it wrong". */
-export function aboutLine(kind: string, note: string): string {
+export function aboutLine(kind: string, note: string, target?: string): string {
+  if (target === 'chat') return `You marked a chat reply wrong: “${note.replace(/^Reply \d+: /, '')}”`;
   const quoted = note ? `: “${note}”` : '';
   if (kind === 'ask') return `You asked${quoted}`;
   if (kind === 'dispute') return `You said you were right${quoted}`;
@@ -115,7 +116,7 @@ export function TodayView() {
           </div>
           {data.replies.map(r => (
             <div key={r.id} className="reply">
-              <div className="from">{aboutLine(r.kind, r.note)}</div>
+              <div className="from">{aboutLine(r.kind, r.note, r.target)}</div>
               <Markdown text={r.reply ?? ''} />
             </div>
           ))}

@@ -40,6 +40,8 @@ export function subjectOfFeedback(ctx: Ctx, f: Pick<Feedback, 'target' | 'target
       return one('SELECT q.subject_id AS s FROM attempts a JOIN questions q ON q.id = a.question_id WHERE a.id = ?');
     case 'quiz':
       return one('SELECT subject_id AS s FROM quizzes WHERE id = ?');
+    case 'chat':
+      return one('SELECT subject_id AS s FROM chats WHERE id = ?');
     default:
       return undefined;
   }

@@ -80,6 +80,15 @@ function Reply({message, chatId, onChange}: {message: ChatMessage; chatId: strin
           ))}
         </div>
       )}
+      {message.flag !== null &&
+        (message.flag.reply === null ? (
+          <p className="small-text muted chat-flag">Sent to your tutor to check; its answer shows here.</p>
+        ) : (
+          <div className="reply chat-flag">
+            <div className="from">{message.flag.resolved === 'disagreed' ? 'Your tutor thinks this reply was right' : 'Your tutor, correcting this reply'}</div>
+            <Markdown text={message.flag.reply} />
+          </div>
+        ))}
     </div>
   );
 }

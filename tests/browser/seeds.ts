@@ -123,6 +123,19 @@ export const seeds: Record<string, (lc: Instance) => Promise<unknown>> = {
     return {subject, lesson: lesson.json.lesson.id, quiz: quiz.json.quiz.id};
   },
 
+  /** A chat whose reply the learner marked wrong, answered by the tutor (M31). */
+  async 'chat-flagged'(lc) {
+    fakeClaude(lc);
+    const {subject, run} = await subjectAndRun(lc);
+    const lesson = await ok('lesson', submitLesson(lc, subject, run, ownershipLesson()));
+    const id = lesson.json.lesson.id as string;
+    const chat = (await ok('chat', lc.j(['chat', 'lesson', id, 'So a move copies the pointer?']))).json.chat.id as string;
+    const reacted = await fetch(`${lc.url}/api/chats/${chat}/messages/2/react`, {method: 'POST', headers: {authorization: `Bearer ${lc.token('you')}`, 'content-type': 'application/json'}, body: JSON.stringify({kind: 'wrong'})});
+    const flag = ((await reacted.json()) as {message: {flag: {id: string}}}).message.flag.id;
+    await ok('reply', lc.j(['reply', flag, '--body', 'It copies the pointer, length and capacity; then `s1` can no longer be used, so only one owner frees the buffer.', '--resolved', 'fixed'], TUTOR));
+    return {subject, lesson: id};
+  },
+
   /** A checkup from the examiner, waiting to be taken, with the chat able to answer elsewhere. */
   async checkup(lc) {
     fakeClaude(lc);

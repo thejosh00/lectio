@@ -10,7 +10,8 @@
 import {blockType} from '../blocks/index.ts';
 import {chatPrompt, type ChatBlock, type ChatConcept, type ChatMaterial, type ChatMiss, type ChatQuestion, type ChatTurn} from '../core/chatContext.ts';
 import {AppError, EXIT_USAGE, notFound, usageError} from '../core/errors.ts';
-import type {Attempt, Lesson, Quiz} from '../core/types.ts';
+import type {Attempt, Feedback, Lesson, Quiz} from '../core/types.ts';
+import {addFeedback} from './feedback.ts';
 import {questionType} from '../questions/index.ts';
 import {attemptFromRow, getAttempt, latestAttempt, outcomeOf, type AttemptRow} from './attemptRows.ts';
 import type {Ctx} from './context.ts';
@@ -54,6 +55,8 @@ export interface ChatMessage {
   error: string | null;
   /** The learner's tap on a reply: 'helpful' or 'wrong' (M29). */
   reaction: string | null;
+  /** A reply marked wrong is a flag for the tutor (M31): it, and the tutor's answer once there is one. */
+  flag: {id: string; reply: string | null; resolved: string | null} | null;
 }
 
 export const CHAT_REACTIONS = ['helpful', 'wrong'] as const;
@@ -129,13 +132,27 @@ export function resolveChat(ctx: Ctx, ref: string | undefined): Chat {
   throw notFound(`no chat "${ref}"`);
 }
 
+/** The note a flag on reply `seq` carries; how a flag is found again. */
+const flagNote = (seq: number, text: string) => `Reply ${seq}: ${text.length > 300 ? `${text.slice(0, 299)}…` : text}`;
+const flagSeq = (note: string) => Number(/^Reply (\d+):/.exec(note)?.[1] ?? NaN);
+
+function flagsOf(ctx: Ctx, chatId: string): Map<number, Feedback> {
+  const rows = ctx.db.query("SELECT * FROM feedback WHERE target = 'chat' AND target_id = ? AND kind = 'wrong' ORDER BY at").all(chatId) as Feedback[];
+  return new Map(rows.map(f => [flagSeq(f.note), f]));
+}
+
 export function messagesOf(ctx: Ctx, chatId: string): ChatMessage[] {
-  return ctx.db.query('SELECT seq, role, text, at, model, seconds, error, reaction FROM chat_messages WHERE chat_id = ? ORDER BY seq').all(chatId) as ChatMessage[];
+  const flags = flagsOf(ctx, chatId);
+  const rows = ctx.db.query('SELECT seq, role, text, at, model, seconds, error, reaction FROM chat_messages WHERE chat_id = ? ORDER BY seq').all(chatId) as Array<Omit<ChatMessage, 'flag'>>;
+  return rows.map(m => {
+    const f = flags.get(m.seq);
+    return {...m, flag: f === undefined ? null : {id: f.id, reply: f.reply, resolved: f.resolved}};
+  });
 }
 
 export function addMessage(ctx: Ctx, chat: Chat, message: {role: 'learner' | 'tutor'; text: string; model?: string | null; seconds?: number | null; error?: string | null}): ChatMessage {
   const seq = ((ctx.db.query('SELECT MAX(seq) AS n FROM chat_messages WHERE chat_id = ?').get(chat.id) as {n: number | null}).n ?? 0) + 1;
-  const row: ChatMessage = {seq, role: message.role, text: message.text, at: ctx.now(), model: message.model ?? null, seconds: message.seconds ?? null, error: message.error ?? null, reaction: null};
+  const row: ChatMessage = {seq, role: message.role, text: message.text, at: ctx.now(), model: message.model ?? null, seconds: message.seconds ?? null, error: message.error ?? null, reaction: null, flag: null};
   ctx.db
     .query('INSERT INTO chat_messages (chat_id, seq, role, text, at, model, seconds, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
     .run(chat.id, row.seq, row.role, row.text, row.at, row.model, row.seconds, row.error);
@@ -152,7 +169,10 @@ export function reactTo(ctx: Ctx, chat: Chat, seq: number, kind: string | undefi
   if (reaction !== null && !(CHAT_REACTIONS as readonly string[]).includes(reaction)) throw usageError(`a reply is ${CHAT_REACTIONS.join(' or ')}`);
   ctx.db.query('UPDATE chat_messages SET reaction = ? WHERE chat_id = ? AND seq = ?').run(reaction, chat.id, seq);
   ctx.event('chat', chat.id, {kind: 'reaction', seq, reaction});
-  return {...message, reaction};
+  // Wrong is a flag the tutor must answer (M31); taken back before it answers, the flag goes too.
+  if (reaction === 'wrong' && message.flag === null) addFeedback(ctx, {target: 'chat', target_id: chat.id, kind: 'wrong', note: flagNote(seq, message.text)});
+  if (reaction !== 'wrong' && message.flag !== null && message.flag.resolved === null) ctx.db.query('DELETE FROM feedback WHERE id = ?').run(message.flag.id);
+  return messagesOf(ctx, chat.id).find(m => m.seq === seq)!;
 }
 
 /** Time the panel was open on a chat, added up. One report counts at most ten minutes. */
@@ -316,8 +336,62 @@ export function chatMaterial(ctx: Ctx, chat: Chat): ChatMaterial {
 
 /** The stdin for the next turn: the material, the transcript (failed replies left out), and the new message. */
 export function promptFor(ctx: Ctx, chat: Chat, message: string): string {
+  // A reply marked wrong goes back with the mark, and the tutor's correction once it has written one.
   const transcript: ChatTurn[] = messagesOf(ctx, chat.id)
     .filter(m => m.error === null)
-    .map(m => ({role: m.role, text: m.text}));
+    .map(m => {
+      if (m.role !== 'tutor' || m.flag === null) return {role: m.role, text: m.text};
+      const correction = m.flag.reply === null ? '' : ` The tutor's answer to that: ${m.flag.reply}`;
+      return {role: m.role, text: `${m.text}\n\n(The learner marked this reply wrong.${correction})`};
+    });
   return chatPrompt(chatMaterial(ctx, chat), transcript, message);
+}
+
+// --- for the tutor (M31) ------------------------------------------------------------------------
+
+/** A chat as the tutor reads it in its context: what it was about, its concepts, and every message. */
+export interface TutorChat {
+  id: string;
+  subject_id: string;
+  target: ChatTarget;
+  lesson_id: string | null;
+  question_id: string | null;
+  about: string;
+  concepts: string[];
+  started: string;
+  seconds: number;
+  messages: Array<{seq: number; role: 'learner' | 'tutor'; text: string; error: string | null; reaction: string | null; flag_id: string | null}>;
+}
+
+/** Chats with a message since `since`, oldest first; one subject's, or every subject's. */
+export function chatsSince(ctx: Ctx, since: string, subjectId?: string): TutorChat[] {
+  const rows = ctx.db
+    .query(`SELECT * FROM chats WHERE changed >= ?${subjectId === undefined ? '' : ' AND subject_id = ?'} ORDER BY started`)
+    .all(...(subjectId === undefined ? [since] : [since, subjectId])) as Chat[];
+  return rows.map(chat => {
+    const keys = chatConceptIds(ctx, chat).map(id => (ctx.db.query('SELECT key FROM concepts WHERE id = ?').get(id) as {key: string} | null)?.key ?? id);
+    return {
+      id: chat.id,
+      subject_id: chat.subject_id,
+      target: chat.target,
+      lesson_id: chat.lesson_id,
+      question_id: chat.question_id,
+      about: aboutOf(ctx, chat),
+      concepts: keys,
+      started: chat.started,
+      seconds: chat.seconds,
+      messages: messagesOf(ctx, chat.id).map(m => ({seq: m.seq, role: m.role, text: m.text, error: m.error, reaction: m.reaction, flag_id: m.flag?.id ?? null})),
+    };
+  });
+}
+
+/** Where a flag on a chat reply points: the reply, what the learner had asked, and what the chat was about. */
+export function chatFlagAbout(ctx: Ctx, f: Pick<Feedback, 'target_id' | 'note'>): Record<string, unknown> {
+  const chat = getChat(ctx, f.target_id);
+  if (chat === undefined) return {chat_id: f.target_id};
+  const seq = flagSeq(f.note);
+  const messages = messagesOf(ctx, chat.id);
+  const reply = messages.find(m => m.seq === seq);
+  const asked = messages.filter(m => m.role === 'learner' && m.seq < seq).at(-1);
+  return {chat_id: chat.id, seq, target: chat.target, lesson_id: chat.lesson_id, question_id: chat.question_id, about: aboutOf(ctx, chat), learner_asked: asked?.text ?? null, reply: reply?.text ?? null};
 }

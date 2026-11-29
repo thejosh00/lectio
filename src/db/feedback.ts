@@ -47,13 +47,14 @@ export function refuseExamAsk(ctx: Ctx, f: Pick<Feedback, 'target' | 'target_id'
   if (scope.exam && !scope.finished) throw failed("this is a checkup question: your tutor can't see it until you finish the checkup. Flag it if it's wrong, or ask once you're done");
 }
 
-const TARGET_REF: Record<FeedbackTarget, RefKind> = {lesson: 'lesson', block: 'block', question: 'question', attempt: 'attempt', quiz: 'quiz', subject: 'subject'};
+const TARGET_REF: Record<Exclude<FeedbackTarget, 'chat'>, RefKind> = {lesson: 'lesson', block: 'block', question: 'question', attempt: 'attempt', quiz: 'quiz', subject: 'subject'};
 
 /** A reaction to something by its (possibly abbreviated) id. Disputes go through `dispute`. */
 export function createFeedback(ctx: Ctx, input: {target: string | undefined; target_id: string | undefined; kind: string | undefined; note: string | undefined}): Feedback {
   if (!isFeedbackTarget(input.target)) throw usageError(`what is it about? one of ${FEEDBACK_TARGETS.join(', ')}`);
   if (input.kind === undefined) throw usageError('which reaction?');
   if (input.target === 'attempt') throw usageError('dispute an attempt with "lectio dispute <attempt>"');
+  if (input.target === 'chat') throw usageError('mark a chat reply wrong with its "Wrong" button, or POST /api/chats/<chat>/messages/<seq>/react');
   const targetId = input.target === 'subject' ? resolveSubject(ctx, input.target_id).id : resolveId(ctx, TARGET_REF[input.target], input.target_id);
   if (input.kind === 'ask') refuseExamAsk(ctx, {target: input.target, target_id: targetId});
   refuseUnshownBlock(ctx, {target: input.target, target_id: targetId});

@@ -1853,6 +1853,12 @@ chat shows it misleads. Chat replies flagged `wrong` go into `unresolved_flags` 
 the tutor replies to them. Answering them corrects the learner, not the model. A new measure,
 `chats`, counts chats and turns per concept beside the others. No experiment: the numbers are too
 small (M27).
+*Built 2026-11-29* (branch `lectio/n31-chat-tutor`), as seed 11 ("The learner's voice" in
+`teaching.md`). A reply marked wrong becomes feedback with target `chat` when it is tapped, and goes
+again if the tap is taken back before the tutor answers. The tutor's answer shows under the reply,
+on Today, and in the chat's next turn. The measure also gives retention after a chat on the concept
+beside without one: counted, not caused. **The new baseline starts when the tutor folds seed 11 into
+its playbook** (its run summary says when). Read the measures from that date.
 *Done when:* a chat on Monday reaches Tuesday's tutor context with its concepts; a flagged reply
 appears in `unresolved_flags`; and no existing measure has changed (guard test).
 

@@ -2342,3 +2342,7 @@ body.chat-is-open {
   flex: none;
   color: var(--accent);
 }
+
+.chat-flag {
+  margin-top: 10px;
+}

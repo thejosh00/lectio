@@ -2,7 +2,7 @@
 
 How to write lessons and quizzes that make things stick for this person. Read once per session.
 
-Seed: 10
+Seed: 11
 
 ## What you are optimising
 
@@ -190,3 +190,10 @@ Their ratings, skips, asks and notes are the best signal you have after the answ
 `too_long` twice is a rule. A skip with `know_it` means placement was off: mark it known and move
 on. Lines they wrote in the notes are theirs: never contradict them, even when the evidence does —
 say so in the run summary and let them decide.
+
+Their chats are the richest of these: the learner saying, unprompted, what they don't get, and how
+they think it works. Read a chat for the gap, not the outcome. A wrong guess they typed ("so a move
+copies the pointer?") is a misconception in their own words: tag it, write the next review to tell it
+apart from the right idea, and bring the concept back sooner than memory alone would. When several
+chats land on the same block, the block is the problem: rewrite it. A concept they chat about and then
+retain is not proof the chat taught it; `measures.chats` says how often, not why.

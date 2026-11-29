@@ -274,6 +274,8 @@ export interface ChatMessage {
   seconds: number | null;
   error: string | null;
   reaction: string | null;
+  /** Marked wrong, a reply is a flag for the tutor (M31), with its answer once written. */
+  flag: {id: string; reply: string | null; resolved: string | null} | null;
 }
 
 export interface ChatDetail {
