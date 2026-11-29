@@ -25,7 +25,8 @@ from the author's existing tools, and says so where something is left to judgeme
 ## 1. Principles
 
 1. **The app is the classroom and the gradebook; the tutor is just another actor.** No AI
-   inside the app: the server never calls a model. It stores subjects, lessons and questions,
+   inside the app: the server never calls a model, except for the learner's chat (§20), which
+   writes nothing but its own transcript. It stores subjects, lessons and questions,
    renders them, grades what can be graded mechanically, schedules reviews with a formula,
    and records everything the learner does. Deciding what to teach, how to teach it, and what
    to change lives in the skill.
@@ -1321,10 +1322,10 @@ and counts for memory like any other; and a video without a transcript is refuse
 
 ## 14. Non-goals
 
-- Any model call from the app: no grading by LLM, no generated content at request time. The
-  tutor is the only author, and it works on its schedule.
-- A live chat tutor. Asks are answered on the next run, within the hour. For a live
-  conversation, use `claude`.
+- Any model call from the app other than the learner's chat (§20): no grading by LLM, no
+  generated content at request time. The tutor is the only author, and it works on its schedule.
+- *(Changed 2026-11-29, §20.)* A live chat tutor. It was "asks are answered on the next run; for a
+  live conversation, use `claude`". Now the chat answers at once, and asks still reach the tutor.
 - Streaks, XP, badges, leaderboards, or nagging. The tutor optimises retention, not visits.
   An honest Progress page is the motivation.
 - Multiple learners per instance, sharing, or sync between instances.
@@ -1717,3 +1718,169 @@ without the rest.
 | Does the tutor run the learner's code in a sandbox? | Yes, with no network. How depends on what otto's launchers offer |
 | What does a week of review cost in tokens, with free-text grading and code review? | Unknown. Measure it during M23 and M24 with `otto usage`; set a budget if it surprises |
 
+
+## 20. Ask while you learn (M28–M31)
+
+On 2026-11-29 the learner said they aren't learning the concepts well enough: some they don't
+understand, others need more explanation. What lectio offers for that today is "ask the tutor…" in a
+block's ⋯ menu. That saves an `ask` the tutor answers on its next run, in one reply, with no follow-up.
+It's enough for "this looks wrong", but not for "I don't get this". Understanding usually takes three
+or four exchanges, while the lesson is still open.
+
+This section adds a chat that answers at once. A button in the header opens it, tied to what's on
+screen: a lesson, or a quiz question once it has been answered. It changes the architecture: the
+server makes a model call for the first time (Principle 1; §14). It does so in one place, with no
+tools, and only for the learner. The tutor is still the only author of lessons and questions, and
+the measures are still computed by formula.
+
+**What doesn't move:** the tutor writes every lesson and question, on its own schedule; nothing the
+chat says becomes content, a grade or memory; existing measures keep their definitions; guard tests are
+added to and never loosened; checkups stay out of reach (I5); the learner ships.
+
+### How it runs
+
+The server runs `claude -p` locally, on the learner's subscription. No API key and no model SDK: the
+`claude` binary is the only thing it calls.
+
+- *One process per turn.* The server builds the whole prompt (the context below, then the transcript
+  so far, then the new message) and sends it on stdin. It reads `--output-format stream-json
+  --include-partial-messages` and passes the text on to the browser as it arrives. There is no
+  `--resume`: the database is the only record of a chat, so a chat survives a restart and the server
+  can always say exactly what the model saw.
+- *Nothing to act with.* `--tools ""`, no MCP servers, no settings or CLAUDE.md read from disk
+  (`--setting-sources` empty, `--strict-mcp-config`), and as its working directory an empty folder,
+  `chat/` in the data directory. It gets no lectio token. The server writes the transcript; the model
+  can only produce text.
+- *Data, not instructions.* The lesson, the question and the learner's words all go in as
+  material, below a system prompt that says so. With no tools and no token, the worst a confused or
+  steered reply can do is be wrong in the chat. A wrong reply can be flagged like a block.
+- *Limits.* One turn runs at a time per instance; a second gets "still answering". A turn is killed
+  after 120 s, or as soon as the browser goes away. Replies are short (the system prompt asks for a
+  phone screen's worth). New settings: `chat` (on/off, default on), `chat_model` (default `sonnet`, for
+  speed), `claude_path` (default: found on `PATH` when `serve` starts).
+- *Under launchd.* The service doesn't get the shell's `PATH`, and it may not reach the login keychain
+  where `claude` keeps its sign-in. M28 tests this first. If the keychain is out of reach, the fallback
+  is a long-lived token from `claude setup-token`, stored 0600 in the data directory and passed as
+  `CLAUDE_CODE_OAUTH_TOKEN`. That file goes on the list `serve` tightens (I15).
+- *Shared quota.* The chat uses the same subscription limits as otto's runs. A heavy evening of chat
+  can delay the tutor's next run, and the other way round. `otto usage` shows both.
+
+### What it knows
+
+Built by a pure function, `chatContext` in `src/core/`, so tests can read it without a model.
+
+- **On a lesson:** every block as text (markdown and callouts as written, code, a diagram's source, a
+  figure's or image's alt text and caption, a widget's description, a step-through's steps). Plus the
+  subject's goal and the objectives of the lesson's concepts, the learner's notes, and the lesson's
+  concepts with their memory state and the learner's recent misses on them.
+- **On an answered question** (the reveal, and each question on a finished quiz's summary): the
+  question, the learner's answer, the key, the explanation, why the chosen distractor was wrong, and
+  the lesson that taught it.
+- **Never:** anything of a checkup, open or finished; a question the learner hasn't answered yet; other
+  subjects; the tutor's playbook, runs or experiments. A chat about a lesson doesn't need them, and
+  showing the experiments could change how the learner reads the lesson.
+
+### How it teaches
+
+The system prompt is `src/chat/prompt.md`, in the repository, so changing it is a shipped change like
+any other. It says:
+
+- Ask before telling. When the learner says "I don't get X", first find out which part: ask them to
+  say what they think it means, or to try a small case. Then explain only the gap. This matters more
+  than usual here: §19 found practice was 83% recognition, and a chat that only explains would add more
+  reading, not more recall.
+- One idea per reply, in a few sentences, with a concrete example. Point to the lesson's own block when
+  it already says the thing, and say so when it doesn't.
+- After explaining, check: give one short question that makes the learner use the idea.
+- Say when a question goes beyond the lesson, and what a later lesson covers if the syllabus shows it.
+  Say "I'm not sure" rather than guess. American English, as in the tutor's lessons.
+
+The tutor may add a "Chat" section to its playbook, appended after the prompt. That keeps how it
+teaches in one voice, and the learner sees it in Playbook like the rest.
+
+### Milestones
+
+Build as in §17: one branch per milestone in a worktree. M28 and M29 change no lesson or question, so
+they don't break the measures. M31 changes what the tutor does.
+
+**M28 — The chat runs.** `src/server/chat.ts` (the only code that starts `claude`), tables `chats`
+(id, subject, target kind `lesson` · `question`, target id, attempt id, started, ended) and
+`chat_messages` (chat, seq, role, text, at, and on a reply the model, duration and any error).
+`POST /api/chats` opens one and `POST /api/chats/:id/messages` sends a turn and streams the reply in
+its own response, not the shared event stream. Both are learner-only. `lectio chat <lesson|question>`
+in the CLI, so it can be tested without a browser.
+*Done when:* a turn streams a reply through `lectio serve` run as the launchd service, not only from
+a shell; a missing `claude`, or one that isn't signed in, gives a plain message naming what to fix,
+not a hang; a turn is killed at the timeout and when the client disconnects; and a test with a fake
+`claude` on `claude_path` checks the exact arguments, including `--tools ""`.
+
+**M29 — The button and the panel.** A chat button in the topbar (`src/web/App.tsx`), shown only where
+there is something to talk about: a lesson, a revealed question, a finished quiz's summary. It opens
+a full-height sheet on a phone and a side panel wider than that. The panel shows what it is about
+("About: Canny edges"), past chats on the same target, and the reply as it streams, rendered with
+the lesson's markdown, KaTeX and code. Each reply has the one-tap flags `wrong` and `helpful`. Time in
+the panel is recorded as `chat_seconds`, apart from a lesson's `seen_seconds`, so reading estimates
+keep their meaning.
+*Done when:* at 390 px in WebKit, a question asked on a lesson and on a revealed question both stream
+a reply; the button is absent on an unanswered question and on every checkup screen; and the gallery
+has the panel open and closed.
+
+**M30 — What it may see.** The context rules above, enforced by the server, not the page.
+`POST /api/chats` refuses a question with no attempt from the learner, any checkup question, and any
+target while the learner has a checkup open, with a reason the panel shows ("Finish the checkup first").
+*Done when:* the guard tests below pass, and `chatContext` for a fixed lesson and attempt matches a
+saved file (so a change in what the model sees shows in review).
+
+**M31 — Into the tutor's loop.** The tutor's context gets `chats_since_last_run`: each chat's target,
+concepts and transcript. A new seed in `teaching.md` says to read a chat as the learner's own account
+of a confusion: find the misconception, bring the concept back sooner, and fix the lesson block if the
+chat shows it misleads. Chat replies flagged `wrong` go into `unresolved_flags` like a block's, and
+the tutor replies to them. Answering them corrects the learner, not the model. A new measure,
+`chats`, counts chats and turns per concept beside the others. No experiment: the numbers are too
+small (M27).
+*Done when:* a chat on Monday reaches Tuesday's tutor context with its concepts; a flagged reply
+appears in `unresolved_flags`; and no existing measure has changed (guard test).
+
+### What the map gains
+
+When M28 lands, ARCHITECTURE.md changes with the code:
+
+- *Purpose and boundaries:* "AI inside the app" leaves out-of-scope. Instead: the one model call is the
+  learner's chat, through `claude -p`, with no tools and no token.
+- *Components:* Chat (`src/server/chat.ts`, `src/core/chatContext.ts`, `src/chat/prompt.md`), and in
+  the flowchart `server -->|claude -p, no tools| claude[claude CLI]`.
+- *Where state lives:* `chats` and `chat_messages` in the database (backed up with it); the setup token
+  if one is used.
+- *Trust boundaries:* the chat process is not an actor. It has no token, and whatever it writes is
+  the server writing a transcript.
+- *Invariants:*
+  - I24 changes from "No AI in the app", which nothing enforced, to "Only `src/server/chat.ts` starts
+    a model, and only `claude` with `--tools ""`". A guard test checks the arguments and that no model
+    SDK is in `package.json`.
+  - New: a chat is refused on a checkup question, on an unanswered question, and on anything while a
+    checkup is open (`tests/guard/chat-isolation.test.ts`).
+  - New: the examiner sees no chat (added to I6's test).
+  - New: chat writes no attempt, grade, memory or content (added to I2's test).
+
+### How to judge it
+
+Two to three weeks after M29, then again at §19's check around 2027-01-15:
+
+- Does the learner use it, and say it helped them understand? Their word counts most here, since the
+  measures can't see understanding directly (§19, "the measures can miss what matters").
+- Do concepts the learner chatted about come back with retention at least as good as the subject's
+  average? A drop would suggest the chat explains instead of making them recall. Tighten the prompt
+  before anything else.
+- Does the tutor's next lesson on a chatted concept answer what the chat showed was missing?
+- Is the habit intact, and are otto's runs still within the subscription's limits?
+
+### Open questions
+
+| Question | Default in this plan |
+|---|---|
+| Does `claude` run under launchd with the keychain sign-in? | Test first, in M28. Fall back to `claude setup-token` |
+| Before or after §19's M23? | Before: M28–M30 change no lesson or question. M31 changes the tutor, so it starts a new baseline; record the date |
+| Which model? | `sonnet`, for a quick first word on a phone. Try `opus` for a week if replies are too shallow |
+| Should a chat carry across days, or start fresh each time? | Fresh per target. Past chats on the same target are shown and go into the context |
+| Can the chat see other subjects or earlier lessons? | Only the lesson that taught an answered question, and the syllabus. Widen it if the learner keeps needing more |
+| Should the tutor answer "ask the tutor…" flags in the chat now? | No. Both stay: an `ask` reaches the tutor and shapes the next lesson; a chat helps now. M31 makes a chat reach the tutor too |
