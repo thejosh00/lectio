@@ -254,3 +254,92 @@ export const get = <T,>(path: string) => api<T>('GET', path);
 export const post = <T,>(path: string, body?: unknown) => api<T>('POST', path, body ?? {});
 
 export const enc = encodeURIComponent;
+
+// --- the chat (M28, M29) ---------------------------------------------------------------------
+
+/** What the chat button would talk about: the lesson on screen, or a question answered on it. */
+export interface ChatAbout {
+  target: 'lesson' | 'attempt';
+  ref: string;
+  /** Shown as "About: …". */
+  about: string;
+}
+
+export interface ChatMessage {
+  seq: number;
+  role: 'learner' | 'tutor';
+  text: string;
+  at: string;
+  model: string | null;
+  seconds: number | null;
+  error: string | null;
+  reaction: string | null;
+}
+
+export interface ChatDetail {
+  id: string;
+  target: 'lesson' | 'attempt';
+  lesson_id: string | null;
+  attempt_id: string | null;
+  question_id: string | null;
+  started: string;
+  changed: string;
+  seconds: number;
+  about: string;
+  messages: ChatMessage[];
+}
+
+export interface ChatStreamHandlers {
+  onStart(chat: string, message: ChatMessage): void;
+  onDelta(text: string): void;
+  onDone(chat: ChatDetail, reply: ChatMessage): void;
+}
+
+/**
+ * Send a chat message and read the reply as it streams (server-sent events on the POST's own
+ * response). A refusal comes back as an ordinary error envelope, thrown as an ApiError.
+ */
+export async function streamChat(path: string, body: unknown, handlers: ChatStreamHandlers, signal?: AbortSignal): Promise<void> {
+  const response = await fetch(path, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: {'content-type': 'application/json', accept: 'text/event-stream'},
+    body: JSON.stringify(body),
+    ...(signal === undefined ? {} : {signal}),
+  });
+  if (!(response.headers.get('content-type') ?? '').includes('text/event-stream')) {
+    let parsed: Record<string, unknown> = {};
+    try {
+      parsed = (await response.json()) as Record<string, unknown>;
+    } catch {
+      // Reported below.
+    }
+    throw new ApiError(String(parsed['error'] ?? `the server answered ${response.status}`), Number(parsed['code'] ?? 1), response.status, parsed);
+  }
+  const reader = response.body!.getReader();
+  const decoder = new TextDecoder();
+  let pending = '';
+  const handle = (block: string) => {
+    let event = 'message';
+    let data = '';
+    for (const line of block.split('\n')) {
+      if (line.startsWith('event: ')) event = line.slice(7);
+      else if (line.startsWith('data: ')) data += line.slice(6);
+    }
+    if (data === '') return;
+    const value = JSON.parse(data) as Record<string, any>;
+    if (event === 'start') handlers.onStart(value['chat'], value['message']);
+    else if (event === 'delta') handlers.onDelta(String(value['text'] ?? ''));
+    else if (event === 'done') handlers.onDone(value['chat'], value['message']);
+    else if (event === 'error') throw new ApiError(String(value['error'] ?? 'something went wrong'), 1, 500, value);
+  };
+  for (let read = await reader.read(); !read.done; read = await reader.read()) {
+    pending += decoder.decode(read.value, {stream: true});
+    let at: number;
+    while ((at = pending.indexOf('\n\n')) >= 0) {
+      handle(pending.slice(0, at));
+      pending = pending.slice(at + 2);
+    }
+  }
+  if (pending.trim() !== '') handle(pending);
+}

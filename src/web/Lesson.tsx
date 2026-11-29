@@ -12,7 +12,7 @@ import {enc, post, type BlockView, type Feedback, type LessonDetail} from './api
 import {ActivityContext, type ReportActivity} from './blocks/activity.ts';
 import {Block} from './blocks/index.tsx';
 import {Markdown} from './markdown.tsx';
-import {dayLabel, go, useLoad, useShared} from './state.ts';
+import {dayLabel, go, useChatAbout, useLoad, useShared} from './state.ts';
 
 const IDLE_MS = 60_000;
 const FLUSH_MS = 15_000;
@@ -290,6 +290,7 @@ export function LessonView({id}: {id: string}) {
   const [seen, setSeen] = useState(-1);
   const lesson = data?.lesson;
   const readable = lesson !== undefined && lesson.state !== 'skipped';
+  useChatAbout(!readable ? null : {target: 'lesson', ref: lesson.id, about: lesson.title});
 
   useEffect(() => {
     if (lesson?.state === 'ready') void post(`/api/lessons/${enc(id)}/open`).catch(() => undefined);

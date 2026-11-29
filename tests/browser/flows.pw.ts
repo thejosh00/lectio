@@ -71,7 +71,7 @@ test('reacting to a block reaches the tutor', async ({lectio, signedIn: page}) =
   const {lesson} = await lectio.seed('lesson');
   await page.goto(`${lectio.url}/#/lesson/${lesson}`);
   await page.getByRole('button', {name: 'react to this block'}).first().click();
-  await page.getByRole('button', {name: 'Ask', exact: false}).first().click();
+  await page.locator('main').getByRole('button', {name: 'Ask', exact: false}).first().click();
   await page.getByPlaceholder('Your question').fill('Why one owner?');
   await page.locator('.small.primary').first().click();
   await expect(page.getByRole('status')).toBeVisible();
@@ -240,4 +240,90 @@ test('every block type draws', async ({lectio, signedIn: page}) => {
   await widget.scrollIntoViewIfNeeded();
   await widget.getByRole('button', {name: 'Play', exact: true}).click();
   await expect(widget.getByRole('button', {name: 'Play again'})).toBeVisible();
+});
+
+// --- the chat (M29) ------------------------------------------------------------------------------
+
+/** The chat button a person sees: in the top bar from tablet width, floating on a phone. */
+const askButton = (page: Page) => page.locator('.chat-button:visible');
+const chatDialog = (page: Page) => page.getByRole('dialog', {name: 'Ask your tutor'});
+
+test('the chat: asked on a lesson, the reply streams in, and it can be marked helpful', async ({lectio, signedIn: page}, testInfo) => {
+  const {lesson} = await lectio.seed('chat');
+  await page.goto(`${lectio.url}/#/lesson/${lesson}`);
+  await page.getByRole('heading', {name: 'Ownership: who frees the memory'}).waitFor();
+  await expect(askButton(page)).toHaveCount(1);
+  await askButton(page).click();
+  const dialog = chatDialog(page);
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('About: Ownership: who frees the memory');
+  await expect(dialog.getByLabel('Your question')).toBeFocused();
+
+  await dialog.getByLabel('Your question').fill('What is a move, really?');
+  await dialog.getByRole('button', {name: 'Send'}).click();
+  await expect(dialog.locator('.chat-learner')).toHaveText('What is a move, really?');
+  await expect(dialog.locator('.chat-tutor')).toContainText('What do you think a move does?');
+  await dialog.getByRole('button', {name: 'Helpful'}).click();
+  await expect(dialog.getByRole('button', {name: 'Helpful'})).toHaveAttribute('aria-pressed', 'true');
+  await pageHolds(page, testInfo, 'chat-open');
+
+  // Closed and opened again, it carries on where it was.
+  await dialog.getByRole('button', {name: 'Close the chat'}).click();
+  await expect(dialog).toHaveCount(0);
+  await askButton(page).click();
+  await expect(chatDialog(page).locator('.chat-tutor')).toContainText('What do you think a move does?');
+  await page.keyboard.press('Escape');
+  await expect(chatDialog(page)).toHaveCount(0);
+});
+
+test('the chat on a quiz: offered once a question is answered, and from the summary', async ({lectio, signedIn: page}) => {
+  const {quiz} = await lectio.seed('chat');
+  await page.goto(`${lectio.url}/#/quiz/${quiz}`);
+  await page.getByLabel('your answer').waitFor();
+  await expect(askButton(page)).toHaveCount(0);
+  await page.getByLabel('your answer').fill('owner');
+  await sure(page).click();
+  await expect(page.locator('.verdict')).toBeVisible();
+  await expect(askButton(page)).toHaveCount(1);
+  await askButton(page).click();
+  await expect(chatDialog(page)).toContainText('What is the variable responsible for freeing a value called?');
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', {name: 'Next'}).click();
+  await pickOption(page, 'owner goes out of scope');
+  await sure(page).click();
+  await page.getByRole('button', {name: 'Next'}).click();
+  await page.getByLabel('your answer').fill('One owner, so the compiler knows where to drop it.');
+  await sure(page).click();
+  // A free response waits for its self-grade before the chat is offered.
+  await expect(askButton(page)).toHaveCount(0);
+  await page.getByRole('button', {name: 'Got it'}).click();
+  await expect(askButton(page)).toHaveCount(1);
+  await page.getByRole('button', {name: 'See how you did'}).click();
+  await page.getByText('Talk one through with your tutor').click();
+  await page.locator('.ask-about-item').nth(1).click();
+  await expect(chatDialog(page)).toContainText('When is a');
+});
+
+test('no chat on a checkup, and none anywhere while one is open', async ({lectio, signedIn: page, complaints}) => {
+  const {quiz, lesson} = await lectio.seed('checkup');
+  await page.goto(`${lectio.url}/#/quiz/${quiz}`);
+  await page.getByLabel('your answer').waitFor();
+  await page.getByLabel('your answer').fill('owner');
+  await sure(page).click();
+  await expect(page.locator('.verdict')).toBeVisible();
+  await expect(askButton(page)).toHaveCount(0);
+
+  // Begun and not finished: the lesson still offers the chat, and the server says why it waits.
+  await page.goto(`${lectio.url}/#/lesson/${lesson}`);
+  await page.getByRole('heading', {name: 'Ownership: who frees the memory'}).waitFor();
+  await askButton(page).click();
+  await chatDialog(page).getByLabel('Your question').fill('hi');
+  const refused = page.waitForResponse(r => r.url().includes('/api/chats') && r.request().method() === 'POST');
+  await chatDialog(page).getByRole('button', {name: 'Send'}).click();
+  expect((await refused).status()).toBe(403);
+  await expect(chatDialog(page).getByRole('alert')).toContainText('finish the checkup first');
+  await expect(chatDialog(page).getByLabel('Your question')).toHaveValue('hi');
+  // That refusal is the one complaint this test expects.
+  complaints.splice(0, complaints.length, ...complaints.filter(c => !/\/api\/chats|status of 403/.test(c)));
 });

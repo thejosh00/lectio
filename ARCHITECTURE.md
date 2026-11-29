@@ -42,7 +42,7 @@ flowchart LR
 | Diagram check | `src/server/diagrams.ts` | Runs mermaid's parser when a lesson is written, so a broken diagram is refused |
 | API router | `src/server/api.ts`, `src/server/routes/` | Each route names the roles that may call it; the router refuses the rest |
 | Roles | `src/core/permissions.ts` | `agent:builder` is the builder, `agent:examiner` the examiner, any other agent the tutor, `you` the learner |
-| Chat | `src/server/chat.ts`, `src/db/chats.ts`, `src/core/chatContext.ts`, `src/chat/prompt.md` | A turn of the learner's chat: refuses checkups, builds the prompt from the lesson or answered question and the transcript, runs `claude -p` (one turn at a time, 120 s, killed when the page goes away), streams the reply |
+| Chat | `src/server/chat.ts`, `src/db/chats.ts`, `src/core/chatContext.ts`, `src/chat/prompt.md`; in the page `src/web/Chat.tsx` (pages offer what's on screen with `useChatAbout` in `src/web/state.ts`) | A turn of the learner's chat: refuses checkups, builds the prompt from the lesson or answered question and the transcript, runs `claude -p` (one turn at a time, 120 s, killed when the page goes away), streams the reply |
 | Background | `src/server/background.ts` | Hourly: daily backup, expire checkups that waited too long |
 | Data layer | `src/db/` | Schema, migrations, auth, lessons, quizzes, memory, exams, proposals, events |
 | Pure core | `src/core/` | Validation, schedule, FSRS wrapper (`src/core/memory.ts`, `ts-fsrs` pinned), measures, errors |
@@ -58,7 +58,7 @@ flowchart LR
 | State | Where | Survives a crash? | Backed up? |
 |---|---|---|---|
 | The database (subjects, lessons, attempts, memory, checkups, proposals, tokens, sessions, settings, events) | lectio.db in the data directory (`--dir`, else LECTIO_DIR, else ~/.lectio; `src/config.ts`) | yes: WAL, busy timeout 5 s | daily VACUUM INTO backups/, newest 14 kept (`src/db/backup.ts`). A daily backup that fails only logs, so one that has stopped for 36 hours is said aloud: `backupStatus` in `src/db/backup.ts` (I26) |
-| Chats (`chats`, `chat_messages`) | in the database, so as above | yes | with the database |
+| Chats (`chats` with the seconds the panel was open, `chat_messages` with the learner's reaction to each reply) | in the database, so as above | yes | with the database |
 | The chat's working folder | chat/ in the data directory: empty, so `claude` finds no CLAUDE.md or project settings | n/a | no |
 | Uploaded assets | assets/ in the data directory, by sha256 | yes: immutable files | copied once into the backups (`src/db/backup.ts`) |
 | CLI tokens | client.json (you, tutor, builder); examiner.json (examiner only) (`src/client.ts`) | n/a | no |

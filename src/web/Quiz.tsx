@@ -6,8 +6,40 @@ import {useEffect, useState} from 'react';
 import {enc, post, type QuizDetail} from './api.ts';
 import {QuestionCard} from './QuestionCard.tsx';
 import {pct, useLoad, useShared} from './state.ts';
+import {ChatIcon} from './Chat.tsx';
+import {Markdown} from './markdown.tsx';
 
 const ROLE_LABEL: Record<string, string> = {new: "Today's lesson", review: 'Review', retry: 'Another try', probe: 'Finding your level', exam: 'Checkup'};
+
+/** On a finished quiz, each answered question can be talked through (M29); never a checkup's. */
+function AskAbout({quiz}: {quiz: QuizDetail}) {
+  const {chat} = useShared();
+  if (quiz.kind === 'exam') return null;
+  const answered = quiz.items.filter(i => i.answered !== null && !i.answered.needs_self_grade);
+  if (answered.length === 0) return null;
+  return (
+    <details className="ask-about">
+      <summary>Talk one through with your tutor</summary>
+      <ul>
+        {answered.map(i => {
+          const outcome = i.answered!;
+          const right = outcome.score !== null && outcome.score >= 1;
+          return (
+            <li key={i.question.id}>
+              <button type="button" className="ask-about-item" onClick={() => chat.open({target: 'attempt', ref: outcome.attempt_id, about: i.question.prompt})}>
+                <span className={`ask-about-mark ${right ? 'right' : 'wrong'}`} aria-label={right ? 'right' : 'not right'}>
+                  {right ? '✓' : '✗'}
+                </span>
+                <Markdown className="ask-about-prompt" text={i.question.prompt.split('\n')[0]!} inline />
+                <ChatIcon />
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </details>
+  );
+}
 
 function Summary({quiz}: {quiz: QuizDetail}) {
   const roles = Object.entries(quiz.progress.by_role);
@@ -28,6 +60,7 @@ function Summary({quiz}: {quiz: QuizDetail}) {
       </div>
       {quiz.kind === 'placement' && <p className="small-text muted">That was to find your level, not to test you. Your tutor starts from what it showed.</p>}
       {quiz.concepts.length > 0 && <p className="small-text muted">Touched: {quiz.concepts.map(c => c.title).join(', ')}</p>}
+      <AskAbout quiz={quiz} />
       <div className="actions">
         <a className="button primary" href="#/">
           Back to today
@@ -95,6 +128,7 @@ export function QuizView({id}: {id: string}) {
         where={{quiz: quiz.id}}
         kicker={ROLE_LABEL[item.role] ?? item.role}
         checkup={quiz.kind === 'exam' && quiz.state !== 'finished'}
+        offerChat={quiz.kind !== 'exam'}
         onAnswered={result => {
           if (!result.outcome.needs_self_grade) setAnsweredHere(s => new Set(s).add(item.question.id));
           if (result.quiz?.state === 'finished') toast('Quiz finished.');

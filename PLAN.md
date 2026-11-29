@@ -1825,6 +1825,12 @@ a full-height sheet on a phone and a side panel wider than that. The panel shows
 the lesson's markdown, KaTeX and code. Each reply has the one-tap flags `wrong` and `helpful`. Time in
 the panel is recorded as `chat_seconds`, apart from a lesson's `seen_seconds`, so reading estimates
 keep their meaning.
+*Built 2026-11-29* (branch `lectio/n29-chat-panel`). Two changes from the above. A phone has no top
+bar (the page's title stands in for one), so there the button floats above the tab bar, and it moves
+into the top bar from 760 px. A reply's `helpful` or `wrong` is kept on the message
+(`chat_messages.reaction`), not in the feedback table, so it doesn't reach the tutor's flags before M31
+teaches the tutor what to do with one. A free response offers the chat only after its self-grade, so a
+chat can't shade the grade.
 *Done when:* at 390 px in WebKit, a question asked on a lesson and on a revealed question both stream
 a reply; the button is absent on an unanswered question and on every checkup screen; and the gallery
 has the panel open and closed.

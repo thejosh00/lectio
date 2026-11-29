@@ -13,7 +13,7 @@ import {readBridgeMessage} from '../core/widget.ts';
 import {MermaidFigure} from './blocks/Diagram.tsx';
 import {assetUrl, Figure} from './blocks/Figure.tsx';
 import {Markdown} from './markdown.tsx';
-import {pct, shuffle, useShared} from './state.ts';
+import {pct, shuffle, useChatAbout, useShared} from './state.ts';
 
 type Part = {id: string; md: string};
 
@@ -29,6 +29,11 @@ interface Props {
   kicker?: string;
   /** A question in an unfinished checkup: the tutor can't see it yet, so there is no asking it. */
   checkup?: boolean;
+  /**
+   * A quiz's question (M29): once it is answered and graded, the chat is offered on it. An inline
+   * check leaves this off: the lesson's chat covers it.
+   */
+  offerChat?: boolean;
   onAnswered?: (result: Answered) => void;
 }
 
@@ -361,7 +366,7 @@ function QuestionReactions({question, checkup = false}: {question: LearnerQuesti
   );
 }
 
-export function QuestionCard({question, answered, where, kicker, checkup = false, onAnswered}: Props) {
+export function QuestionCard({question, answered, where, kicker, checkup = false, offerChat = false, onAnswered}: Props) {
   const {toast} = useShared();
   const order = useMemo(() => orderFor(question), [question.id]);
   const [draft, setDraft] = useState<unknown>(() => initialDraft(question, order));
@@ -371,6 +376,8 @@ export function QuestionCard({question, answered, where, kicker, checkup = false
   const seconds = useActiveSeconds();
 
   useEffect(() => setOutcome(answered), [answered?.attempt_id, answered?.score, answered?.graded_by]);
+  // Not before the answer is graded: a chat must not help answer it, or shade a self-grade.
+  useChatAbout(!offerChat ? undefined : checkup || outcome === null || outcome.needs_self_grade ? null : {target: 'attempt', ref: outcome.attempt_id, about: question.prompt});
 
   const submit = async (confidence: 'sure' | 'think' | 'guess') => {
     setBusy(true);

@@ -3,13 +3,19 @@
  * reports a change, a way to say something briefly, and navigation.
  */
 import {createContext, useCallback, useContext, useEffect, useState} from 'react';
-import {get, type WhoAmI} from './api.ts';
+import {get, type ChatAbout, type WhoAmI} from './api.ts';
 
 export interface Shared {
   who: WhoAmI;
   /** Goes up on every server event: views refetch when it changes. */
   tick: number;
   toast(message: string): void;
+  /** The chat (M29): what is on screen to talk about, and opening the panel on something. */
+  chat: {
+    about: ChatAbout | null;
+    setAbout(about: ChatAbout | null): void;
+    open(about?: ChatAbout): void;
+  };
 }
 
 export const SharedContext = createContext<Shared | null>(null);
@@ -81,4 +87,20 @@ export function shuffle<T>(items: readonly T[]): T[] {
     [out[i], out[j]] = [out[j]!, out[i]!];
   }
   return out;
+}
+
+/**
+ * Offer the chat on what this view shows while it is on screen. `null` offers nothing, and
+ * `undefined` leaves alone what the page around it offers (an inline check in a lesson). The key
+ * decides when it changes, so a new object each render doesn't churn the header.
+ */
+export function useChatAbout(about: ChatAbout | null | undefined): void {
+  const {chat} = useShared();
+  const key = about === undefined ? 'leave' : about === null ? '' : `${about.target}:${about.ref}:${about.about}`;
+  useEffect(() => {
+    if (about === undefined) return;
+    chat.setAbout(about);
+    return () => chat.setAbout(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
 }

@@ -37,6 +37,8 @@ export interface Chat {
   question_id: string | null;
   started: string;
   changed: string;
+  /** Seconds the learner had the panel open on it (M29). */
+  seconds: number;
 }
 
 export interface ChatMessage {
@@ -47,7 +49,11 @@ export interface ChatMessage {
   model: string | null;
   seconds: number | null;
   error: string | null;
+  /** The learner's tap on a reply: 'helpful' or 'wrong' (M29). */
+  reaction: string | null;
 }
+
+export const CHAT_REACTIONS = ['helpful', 'wrong'] as const;
 
 export interface ChatDetail extends Chat {
   /** What the chat is about, for the panel's "About: …". */
@@ -89,7 +95,7 @@ export function openChat(ctx: Ctx, input: {target: string | undefined; ref: stri
   const target = input.target as ChatTarget;
   if (!CHAT_TARGETS.includes(target)) throw usageError(`a chat is about a lesson or an answer: target must be ${CHAT_TARGETS.join(' or ')}`);
   const ref = input.ref ?? '';
-  let row: Omit<Chat, 'id' | 'started' | 'changed'>;
+  let row: Omit<Chat, 'id' | 'started' | 'changed' | 'seconds'>;
   if (target === 'lesson') {
     const lesson = lessonTarget(ctx, ref);
     row = {subject_id: lesson.subject_id, target, lesson_id: lesson.id, attempt_id: null, question_id: null};
@@ -98,7 +104,7 @@ export function openChat(ctx: Ctx, input: {target: string | undefined; ref: stri
     const question = getQuestion(ctx, attempt.question_id)!;
     row = {subject_id: question.subject_id, target, lesson_id: question.lesson_id ?? attempt.lesson_id, attempt_id: attempt.id, question_id: question.id};
   }
-  const chat: Chat = {id: ctx.newId(), ...row, started: ctx.now(), changed: ctx.now()};
+  const chat: Chat = {id: ctx.newId(), ...row, started: ctx.now(), changed: ctx.now(), seconds: 0};
   ctx.db
     .query('INSERT INTO chats (id, subject_id, target, lesson_id, attempt_id, question_id, started, changed) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
     .run(chat.id, chat.subject_id, chat.target, chat.lesson_id, chat.attempt_id, chat.question_id, chat.started, chat.changed);
@@ -121,18 +127,37 @@ export function resolveChat(ctx: Ctx, ref: string | undefined): Chat {
 }
 
 export function messagesOf(ctx: Ctx, chatId: string): ChatMessage[] {
-  return ctx.db.query('SELECT seq, role, text, at, model, seconds, error FROM chat_messages WHERE chat_id = ? ORDER BY seq').all(chatId) as ChatMessage[];
+  return ctx.db.query('SELECT seq, role, text, at, model, seconds, error, reaction FROM chat_messages WHERE chat_id = ? ORDER BY seq').all(chatId) as ChatMessage[];
 }
 
 export function addMessage(ctx: Ctx, chat: Chat, message: {role: 'learner' | 'tutor'; text: string; model?: string | null; seconds?: number | null; error?: string | null}): ChatMessage {
   const seq = ((ctx.db.query('SELECT MAX(seq) AS n FROM chat_messages WHERE chat_id = ?').get(chat.id) as {n: number | null}).n ?? 0) + 1;
-  const row: ChatMessage = {seq, role: message.role, text: message.text, at: ctx.now(), model: message.model ?? null, seconds: message.seconds ?? null, error: message.error ?? null};
+  const row: ChatMessage = {seq, role: message.role, text: message.text, at: ctx.now(), model: message.model ?? null, seconds: message.seconds ?? null, error: message.error ?? null, reaction: null};
   ctx.db
     .query('INSERT INTO chat_messages (chat_id, seq, role, text, at, model, seconds, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
     .run(chat.id, row.seq, row.role, row.text, row.at, row.model, row.seconds, row.error);
   ctx.db.query('UPDATE chats SET changed = ? WHERE id = ?').run(row.at, chat.id);
   ctx.event('chat', chat.id, {kind: 'message', seq: row.seq, role: row.role});
   return row;
+}
+
+/** The learner's tap on a reply; tapping the same one again takes it back. */
+export function reactTo(ctx: Ctx, chat: Chat, seq: number, kind: string | undefined): ChatMessage {
+  const message = messagesOf(ctx, chat.id).find(m => m.seq === seq);
+  if (message === undefined || message.role !== 'tutor') throw notFound(`chat ${chat.id} has no reply ${seq}`);
+  const reaction = kind === undefined || kind === '' || kind === 'none' ? null : kind;
+  if (reaction !== null && !(CHAT_REACTIONS as readonly string[]).includes(reaction)) throw usageError(`a reply is ${CHAT_REACTIONS.join(' or ')}`);
+  ctx.db.query('UPDATE chat_messages SET reaction = ? WHERE chat_id = ? AND seq = ?').run(reaction, chat.id, seq);
+  ctx.event('chat', chat.id, {kind: 'reaction', seq, reaction});
+  return {...message, reaction};
+}
+
+/** Time the panel was open on a chat, added up. One report counts at most ten minutes. */
+export function addSeconds(ctx: Ctx, chat: Chat, seconds: unknown): number {
+  const n = typeof seconds === 'number' && Number.isFinite(seconds) ? Math.min(Math.max(seconds, 0), 600) : NaN;
+  if (Number.isNaN(n)) throw usageError('"seconds" must be a number');
+  ctx.db.query('UPDATE chats SET seconds = seconds + ? WHERE id = ?').run(Math.round(n * 10) / 10, chat.id);
+  return (ctx.db.query('SELECT seconds FROM chats WHERE id = ?').get(chat.id) as {seconds: number}).seconds;
 }
 
 /** A message the learner may send: trimmed, not empty, not huge. */

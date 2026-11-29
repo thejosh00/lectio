@@ -1,8 +1,9 @@
 /** What a browser test starts from. Generic content only: nothing personal belongs in fixtures. */
-import {mkdirSync, utimesSync, writeFileSync} from 'node:fs';
+import {chmodSync, copyFileSync, mkdirSync, utimesSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {ownershipLesson, ownershipQuiz, rustSubject, startRun, submitLesson, submitQuiz} from '../helpers/fixtures.ts';
 import type {Instance} from '../helpers/instance.ts';
+import {setSetting} from '../../src/db/settings.ts';
 
 const TUTOR = {as: 'agent:tutor'};
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
@@ -74,6 +75,18 @@ async function ok<T extends {code: number; stdout: string}>(what: string, result
 
 let later: {subject: string; run: string} | undefined;
 
+/** The chat's `claude` is the tests' fake one, which answers at once with a question back (M29). */
+function fakeClaude(lc: Instance): void {
+  const dir = join(lc.dir, 'fake-claude');
+  mkdirSync(dir, {recursive: true});
+  const path = join(dir, 'claude');
+  copyFileSync(join(import.meta.dir, '..', 'helpers', 'fake-claude.sh'), path);
+  chmodSync(path, 0o755);
+  setSetting(lc.db, 'claude_path', path);
+}
+
+const CHECKUP_KEYS = ['stack-vs-heap', 'ownership', 'moves'];
+
 export const seeds: Record<string, (lc: Instance) => Promise<unknown>> = {
   empty: async () => ({}),
 
@@ -98,6 +111,32 @@ export const seeds: Record<string, (lc: Instance) => Promise<unknown>> = {
     const lesson = await ok('lesson', submitLesson(lc, subject, run, ownershipLesson()));
     const quiz = await ok('quiz', submitQuiz(lc, subject, run, ownershipQuiz(lesson.json.lesson.id)));
     return {subject, lesson: lesson.json.lesson.id, quiz: quiz.json.quiz.id};
+  },
+
+  /** The ordinary day, its lesson finished so the quiz is open, with a chat to answer (M29). */
+  async chat(lc) {
+    fakeClaude(lc);
+    const {subject, run} = await subjectAndRun(lc);
+    const lesson = await ok('lesson', submitLesson(lc, subject, run, ownershipLesson()));
+    const quiz = await ok('quiz', submitQuiz(lc, subject, run, ownershipQuiz(lesson.json.lesson.id)));
+    await ok('finish', lc.j(['finish', lesson.json.lesson.id]));
+    return {subject, lesson: lesson.json.lesson.id, quiz: quiz.json.quiz.id};
+  },
+
+  /** A checkup from the examiner, waiting to be taken, with the chat able to answer elsewhere. */
+  async checkup(lc) {
+    fakeClaude(lc);
+    setSetting(lc.db, 'exam_min_age_days', '0');
+    const {subject, run} = await subjectAndRun(lc);
+    const base = ownershipLesson();
+    const lesson = await ok('lesson', submitLesson(lc, subject, run, {...base, concepts: CHECKUP_KEYS.map(key => ({key, role: 'new'})), blocks: [...base.blocks, {type: 'markdown', approach: 'explanation', concepts: CHECKUP_KEYS, body: {md: 'Stack, heap, owners and moves.'}}]}));
+    await ok('finish', lc.j(['finish', lesson.json.lesson.id]));
+    const EXAMINER = {as: 'agent:examiner'};
+    const exam = (await ok('exam run', lc.j(['run', 'start'], EXAMINER))).json.run.id as string;
+    await ok('exam start', lc.j(['exam', 'start', subject, '--run', exam], EXAMINER));
+    const items = CHECKUP_KEYS.map(key => ({question: {type: 'short_text', aim: 'apply', difficulty: 3, concepts: [key], prompt: `Who frees a value, in ${key}?`, body: {accept: ['owner']}, explanation: 'The owner.'}}));
+    const submitted = await ok('exam submit', lc.j(['exam', 'submit', subject, '--run', exam, '--file', lc.file('exam.json', {rationale: 'A check.', items})], EXAMINER));
+    return {subject, lesson: lesson.json.lesson.id, quiz: submitted.json.quiz.id};
   },
 
   /** The subject now, its lesson later: for one that arrives while the page is open. */

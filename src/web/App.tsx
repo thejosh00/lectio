@@ -1,5 +1,6 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {api, get, type WhoAmI} from './api.ts';
+import {api, get, type ChatAbout, type WhoAmI} from './api.ts';
+import {ChatButton, ChatPanel} from './Chat.tsx';
 import {ImprovementsView} from './Improvements.tsx';
 import {LessonView} from './Lesson.tsx';
 import {LibraryView} from './Library.tsx';
@@ -116,6 +117,9 @@ export function App() {
   const [tick, setTick] = useState(0);
   const [toastText, setToastText] = useState<string>();
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // The chat (M29): what the page offers to talk about, and what the panel is open on.
+  const [chatAbout, setChatAbout] = useState<ChatAbout | null>(null);
+  const [chatOpen, setChatOpen] = useState<ChatAbout | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -142,6 +146,7 @@ export function App() {
   useEffect(() => {
     const onHash = () => {
       setParts(route());
+      setChatOpen(null);
       window.scrollTo({top: 0});
     };
     window.addEventListener('hashchange', onHash);
@@ -175,9 +180,14 @@ export function App() {
               setToastText(message);
               toastTimer.current = setTimeout(() => setToastText(undefined), 3500);
             },
+            chat: {
+              about: chatAbout,
+              setAbout: setChatAbout,
+              open: about => setChatOpen(about ?? chatAbout),
+            },
           }
         : null,
-    [who, tick],
+    [who, tick, chatAbout],
   );
 
   const waiting = useWaiting(tick, who !== undefined && who !== null);
@@ -206,6 +216,8 @@ export function App() {
               </a>
             ))}
           </nav>
+          <span className="spacer" />
+          <ChatButton about={chatAbout} placement="top" onOpen={() => setChatOpen(chatAbout)} />
         </header>
         {who.backup?.stale && (
           <p className="banner backup-warning" role="alert">
@@ -224,6 +236,8 @@ export function App() {
             </a>
           ))}
         </nav>
+        {chatOpen === null && <ChatButton about={chatAbout} placement="float" onOpen={() => setChatOpen(chatAbout)} />}
+        {chatOpen !== null && <ChatPanel key={`${chatOpen.target}:${chatOpen.ref}`} about={chatOpen} onClose={() => setChatOpen(null)} />}
         {toastText && (
           <div className="toast" role="status">
             {toastText}

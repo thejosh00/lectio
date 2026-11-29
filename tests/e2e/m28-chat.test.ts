@@ -216,3 +216,22 @@ test('a browser gets the reply as it streams; a second message while one is answ
   expect(((await second.json()) as any).error).toContain('still answering');
   expect(((await (await first).json()) as any).reply.error).toContain('no reply within');
 });
+
+test('M29: a reply can be marked helpful or wrong, and time with the panel open adds up apart from the lesson', async () => {
+  const {lessonId} = await lesson();
+  const chat = (await lc.j(['chat', 'lesson', lessonId, 'what is a move?'])).json.chat.id as string;
+  const react = (seq: number, kind: string, token = lc.token('you')) =>
+    fetch(`${lc.url}/api/chats/${chat}/messages/${seq}/react`, {method: 'POST', headers: {authorization: `Bearer ${token}`, 'content-type': 'application/json'}, body: JSON.stringify({kind})});
+  expect(((await (await react(2, 'wrong')).json()) as any).message).toMatchObject({seq: 2, role: 'tutor', reaction: 'wrong'});
+  expect(((await (await react(2, 'none')).json()) as any).message.reaction).toBeNull();
+  expect((await react(1, 'helpful')).status).toBe(404); // the learner's own message
+  expect((await react(2, 'great')).status).toBe(400);
+  expect((await react(2, 'helpful', lc.token('agent:tutor'))).status).toBe(403);
+
+  const seen = (seconds: unknown) => post(`/api/chats/${chat}/seen`, {seconds}).then(r => r.json() as Promise<any>);
+  expect((await seen(12.5)).seconds).toBe(12.5);
+  expect((await seen(5000)).seconds).toBe(612.5); // one report counts ten minutes at most
+  expect((await seen(-3)).seconds).toBe(612.5);
+  const lessonSeconds = (lc.db.query('SELECT active_seconds FROM lessons WHERE id = ?').get(lessonId) as {active_seconds: number} | null)?.active_seconds ?? 0;
+  expect(lessonSeconds).toBe(0);
+});

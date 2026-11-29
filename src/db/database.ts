@@ -388,6 +388,12 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (chat_id, seq)
   );
   `,
+  `
+  -- M29: time with the chat panel open, kept apart from a lesson's reading time; and the learner's
+  -- one-tap reaction to a reply ('helpful' or 'wrong').
+  ALTER TABLE chats ADD COLUMN seconds REAL NOT NULL DEFAULT 0;
+  ALTER TABLE chat_messages ADD COLUMN reaction TEXT;
+  `,
 ];
 
 export interface OpenOptions {

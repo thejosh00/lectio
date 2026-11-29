@@ -2068,3 +2068,277 @@ summary {
   min-height: 24px;
   line-height: 24px;
 }
+
+/* --- the chat (M29) ------------------------------------------------------------------------ */
+
+/* Its button: in the top bar from tablet width; on a phone, which has no top bar, floating above the tabs. */
+.chat-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 4px 16px 4px 12px;
+  border-radius: 999px;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.chat-button-float {
+  position: fixed;
+  right: 16px;
+  bottom: calc(76px + env(safe-area-inset-bottom));
+  z-index: 6;
+  min-height: 48px;
+  box-shadow: 0 4px 14px rgb(15 40 50 / 0.22);
+}
+
+.topbar .chat-button-top {
+  flex: none;
+  /* No taller than the tab links, so the bar keeps the height the reader's sticky head is set under. */
+  min-height: 32px;
+  padding: 2px 14px 2px 10px;
+  font-size: 15px;
+}
+
+@media (min-width: 760px) {
+  .chat-button-float {
+    display: none;
+  }
+}
+
+body.chat-is-open {
+  overflow: hidden;
+}
+
+/* Room for the floating button below the last thing on the page. */
+.shell:has(.chat-button-float) {
+  padding-bottom: calc(140px + env(safe-area-inset-bottom));
+}
+
+/* The panel: the whole screen on a phone, a column at the side from tablet width. */
+.chat-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  background: color-mix(in srgb, var(--text) 18%, transparent);
+}
+
+.chat-panel {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  padding-top: env(safe-area-inset-top);
+}
+
+@media (min-width: 760px) {
+  .chat-panel {
+    left: auto;
+    width: min(440px, 100vw);
+    border-left: 1px solid var(--line-strong);
+    box-shadow: -8px 0 24px rgb(40 30 20 / 0.12);
+  }
+}
+
+.chat-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px 10px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.chat-about {
+  flex: 1;
+  min-width: 0;
+}
+
+.chat-about-text {
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-close {
+  min-width: 44px;
+  min-height: 44px;
+  font-size: 18px;
+}
+
+.chat-body {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.chat-empty {
+  margin: 0;
+}
+
+.chat-msg {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+/* What the learner said: a quiet bubble on the right. */
+.chat-learner {
+  align-self: flex-end;
+  max-width: 85%;
+  padding: 10px 14px;
+  border-radius: 16px 16px 4px 16px;
+  background: var(--accent-soft);
+  color: var(--text);
+  white-space: pre-wrap;
+}
+
+/* The tutor's reply: the page's own reading voice, with the tutor's ¶ in the margin. */
+.chat-tutor {
+  position: relative;
+  padding-left: 22px;
+}
+
+.chat-tutor::before {
+  content: '¶';
+  position: absolute;
+  left: 0;
+  top: 2px;
+  font-family: var(--serif);
+  font-size: 18px;
+  color: var(--tutor);
+}
+
+.chat-tutor .prose {
+  font-size: 17px;
+  line-height: 1.55;
+}
+
+.chat-tutor .prose > :first-child {
+  margin-top: 0;
+}
+
+.chat-tutor .prose > :last-child {
+  margin-bottom: 0;
+}
+
+.chat-reactions {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.chat-reactions .chip {
+  min-height: 32px;
+  padding: 2px 12px;
+  font-size: 13px;
+}
+
+.chat-thinking {
+  margin: 0;
+}
+
+.chat-error {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: 14px;
+}
+
+.chat-earlier summary {
+  cursor: pointer;
+}
+
+.chat-earlier-item {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  text-align: left;
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-compose {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  background: var(--bar-bg);
+}
+
+.chat-compose textarea {
+  flex: 1;
+  min-height: 48px;
+  max-height: 160px;
+  resize: none;
+  font-size: 16px;
+}
+
+.chat-compose button {
+  min-height: 48px;
+}
+
+/* A finished quiz's questions, each a way into the chat. */
+.ask-about {
+  margin-top: 14px;
+}
+
+.ask-about summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.ask-about ul {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+  display: grid;
+  gap: 6px;
+}
+
+.ask-about-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  font-weight: 400;
+}
+
+.ask-about-prompt {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ask-about-mark {
+  flex: none;
+  font-weight: 700;
+}
+
+.ask-about-mark.right {
+  color: var(--ok);
+}
+
+.ask-about-mark.wrong {
+  color: var(--wrong);
+}
+
+.ask-about-item svg {
+  flex: none;
+  color: var(--accent);
+}

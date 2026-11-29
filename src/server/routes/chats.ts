@@ -1,4 +1,4 @@
-import {chatDetail, listChats, openChat, resolveChat} from '../../db/chats.ts';
+import {addSeconds, chatDetail, listChats, openChat, reactTo, resolveChat} from '../../db/chats.ts';
 import {preflight, sendMessage, streamMessage} from '../chat.ts';
 import {q, str, type ApiRequest, type Route} from '../http.ts';
 import type {Ctx} from '../../db/context.ts';
@@ -37,6 +37,20 @@ export const chatRoutes: Route[] = [
     allow: ['learner'],
     what: 'chatting',
     handler: (ctx, req) => send(ctx, req, req.params['ref']!),
+  },
+  {
+    method: 'POST',
+    path: '/api/chats/:ref/messages/:seq/react',
+    allow: ['learner'],
+    what: 'reacting to a chat reply',
+    handler: (ctx, req) => ctx.write(() => ({message: reactTo(ctx, resolveChat(ctx, req.params['ref']), Number(req.params['seq']), str(req.body, 'kind'))})),
+  },
+  {
+    method: 'POST',
+    path: '/api/chats/:ref/seen',
+    allow: ['learner'],
+    what: 'recording time in the chat',
+    handler: (ctx, req) => ctx.write(() => ({seconds: addSeconds(ctx, resolveChat(ctx, req.params['ref']), req.body['seconds'])})),
   },
   {
     method: 'GET',
