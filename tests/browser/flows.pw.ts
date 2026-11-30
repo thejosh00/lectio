@@ -276,6 +276,56 @@ test('the chat: asked on a lesson, the reply streams in, and it can be marked he
   await expect(chatDialog(page)).toHaveCount(0);
 });
 
+test('the chat panel drags wider and narrower, keeps its width, and goes back with a double-click', async ({lectio, signedIn: page}) => {
+  const view = page.viewportSize()!;
+  const {lesson} = await lectio.seed('chat');
+  await page.goto(`${lectio.url}/#/lesson/${lesson}`);
+  await page.getByRole('heading', {name: 'Ownership: who frees the memory'}).waitFor();
+  await askButton(page).click();
+  const dialog = chatDialog(page);
+  await expect(dialog).toBeVisible();
+  const edge = page.getByRole('separator', {name: 'Resize the chat'});
+  const width = async () => (await dialog.boundingBox())!.width;
+  if (view.width < 760) {
+    // On a phone the panel is the whole screen, with nothing to drag.
+    await expect(edge).toBeHidden();
+    expect(await width()).toBe(view.width);
+    return;
+  }
+  const usual = await width();
+  const box = (await edge.boundingBox())!;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(box.x + box.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x - 150, y, {steps: 5});
+  await page.mouse.up();
+  const wider = await width();
+  expect(wider).toBeGreaterThan(usual + 100);
+  // The drag ended over the page behind, and the panel stayed open.
+  await expect(dialog).toBeVisible();
+
+  // Dragged too far, it stops short of the whole page.
+  await page.mouse.move(box.x - 150, y);
+  await page.mouse.down();
+  await page.mouse.move(0, y, {steps: 5});
+  await page.mouse.up();
+  expect(await width()).toBeLessThanOrEqual(view.width - 120);
+
+  // Closed and opened again, it keeps its width; the keys move it too.
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await askButton(page).click();
+  await expect(dialog).toBeVisible();
+  const kept = await width();
+  expect(kept).toBeGreaterThan(usual + 100);
+  await edge.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(width).toBeCloseTo(kept - 40, 0);
+
+  await edge.dblclick();
+  await expect.poll(width).toBe(usual);
+});
+
 test('the chat on a quiz: offered once a question is answered, and from the summary', async ({lectio, signedIn: page}) => {
   const {quiz} = await lectio.seed('chat');
   await page.goto(`${lectio.url}/#/quiz/${quiz}`);

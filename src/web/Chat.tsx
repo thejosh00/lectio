@@ -5,8 +5,9 @@
  *
  * The reply streams in as the model writes it. The panel continues the latest chat on what's on
  * screen, keeps earlier ones a tap away, and reports the time it was open, apart from the lesson's.
+ * Wider than a phone, its left edge drags to make it wider or narrower, and it keeps that width.
  */
-import {useCallback, useEffect, useRef, useState} from 'react';
+import {useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent} from 'react';
 import {ApiError, enc, get, post, streamChat, type ChatAbout, type ChatDetail, type ChatMessage} from './api.ts';
 import {Markdown} from './markdown.tsx';
 
@@ -57,6 +58,83 @@ function useOpenSeconds(): () => number {
   };
 }
 
+const WIDTH_KEY = 'lectio.chat.width';
+const MIN_WIDTH = 340;
+/** The widest the panel goes, leaving some of the page in sight. The stylesheet holds it to the same. */
+const maxWidth = () => Math.max(MIN_WIDTH, window.innerWidth - 120);
+const clampWidth = (w: number) => Math.round(Math.min(maxWidth(), Math.max(MIN_WIDTH, w)));
+
+function savedWidth(): number | null {
+  try {
+    const n = Number(localStorage.getItem(WIDTH_KEY));
+    return Number.isFinite(n) && n > 0 ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveWidth(width: number | null) {
+  try {
+    if (width === null) localStorage.removeItem(WIDTH_KEY);
+    else localStorage.setItem(WIDTH_KEY, String(width));
+  } catch {
+    // Private windows may refuse; the width just isn't remembered.
+  }
+}
+
+/** The panel's width, chosen by dragging its edge or with the arrow keys; null is the default. */
+function useChatWidth() {
+  const [width, setWidth] = useState<number | null>(savedWidth);
+  // A drag that ends over the page behind must not count as a click there, which would close the panel.
+  const justDragged = useRef(false);
+  const set = (w: number | null) => {
+    const next = w === null ? null : clampWidth(w);
+    setWidth(next);
+    saveWidth(next);
+  };
+  const handle = {
+    role: 'separator',
+    'aria-orientation': 'vertical' as const,
+    'aria-label': 'Resize the chat',
+    'aria-valuemin': MIN_WIDTH,
+    'aria-valuemax': maxWidth(),
+    'aria-valuenow': width ?? 440,
+    tabIndex: 0,
+    title: 'Drag to resize; double-click for the usual width',
+    onPointerDown: (e: ReactPointerEvent<HTMLDivElement>) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      const el = e.currentTarget;
+      el.setPointerCapture(e.pointerId);
+      document.body.classList.add('chat-resizing');
+      const move = (m: PointerEvent) => setWidth(clampWidth(window.innerWidth - m.clientX));
+      const up = (u: PointerEvent) => {
+        el.removeEventListener('pointermove', move);
+        el.removeEventListener('pointerup', up);
+        el.removeEventListener('pointercancel', up);
+        document.body.classList.remove('chat-resizing');
+        set(window.innerWidth - u.clientX);
+        justDragged.current = true;
+        setTimeout(() => (justDragged.current = false), 0);
+      };
+      el.addEventListener('pointermove', move);
+      el.addEventListener('pointerup', up);
+      el.addEventListener('pointercancel', up);
+    },
+    onDoubleClick: () => set(null),
+    onKeyDown: (e: ReactKeyboardEvent<HTMLDivElement>) => {
+      const step = e.shiftKey ? 120 : 40;
+      const now = width ?? 440;
+      if (e.key === 'ArrowLeft') set(now + step);
+      else if (e.key === 'ArrowRight') set(now - step);
+      else if (e.key === 'Home') set(null);
+      else return;
+      e.preventDefault();
+    },
+  };
+  return {width, handle, justDragged};
+}
+
 function Reply({message, chatId, onChange}: {message: ChatMessage; chatId: string; onChange: (m: ChatMessage) => void}) {
   const react = async (kind: 'helpful' | 'wrong') => {
     const next = message.reaction === kind ? 'none' : kind;
@@ -104,6 +182,7 @@ export function ChatPanel({about, onClose}: {about: ChatAbout; onClose: () => vo
   const end = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const openSeconds = useOpenSeconds();
+  const {width, handle, justDragged} = useChatWidth();
   const currentId = useRef<string | null>(null);
   currentId.current = current?.id ?? null;
 
@@ -196,8 +275,9 @@ export function ChatPanel({about, onClose}: {about: ChatAbout; onClose: () => vo
   const earlier = (chats ?? []).filter(c => c.id !== current?.id && c.messages.length > 0);
   const messages = current?.messages ?? [];
   return (
-    <div className="chat-layer" onClick={e => e.target === e.currentTarget && onClose()}>
-      <section className="chat-panel" role="dialog" aria-modal="true" aria-label="Ask your tutor">
+    <div className="chat-layer" onClick={e => e.target === e.currentTarget && !justDragged.current && onClose()}>
+      <section className="chat-panel" role="dialog" aria-modal="true" aria-label="Ask your tutor" style={width === null ? undefined : ({'--chat-width': `${width}px`} as CSSProperties)}>
+        <div className="chat-resize" {...handle} />
         <header className="chat-head">
           <div className="chat-about">
             <div className="kicker-line">Ask your tutor</div>

@@ -2137,10 +2137,59 @@ body.chat-is-open {
 @media (min-width: 760px) {
   .chat-panel {
     left: auto;
-    width: min(440px, 100vw);
+    /* --chat-width is the learner's own, from dragging the edge; Chat.tsx holds it to the same bounds. */
+    width: clamp(340px, var(--chat-width, 440px), max(340px, 100vw - 120px));
     border-left: 1px solid var(--line-strong);
     box-shadow: -8px 0 24px rgb(40 30 20 / 0.12);
   }
+}
+
+/* The panel's left edge, to drag wider or narrower. Not on a phone, where the panel is the screen. */
+.chat-resize {
+  display: none;
+}
+
+@media (min-width: 760px) {
+  .chat-resize {
+    display: block;
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -5px;
+    width: 10px;
+    z-index: 1;
+    cursor: ew-resize;
+    touch-action: none;
+  }
+
+  .chat-resize::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 3px;
+    width: 4px;
+    height: 44px;
+    margin-top: -22px;
+    border-radius: 2px;
+    background: var(--line-strong);
+    opacity: 0;
+    transition: opacity 120ms;
+  }
+
+  .chat-resize:hover::after,
+  .chat-resize:focus-visible::after,
+  body.chat-resizing .chat-resize::after {
+    opacity: 1;
+  }
+
+  .chat-resize:focus-visible {
+    outline: none;
+  }
+}
+
+body.chat-resizing {
+  cursor: ew-resize;
+  user-select: none;
 }
 
 .chat-head {
