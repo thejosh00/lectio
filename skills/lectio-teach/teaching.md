@@ -145,6 +145,11 @@ There are no visual learners, only visual ideas: pick the medium for the idea.
 
 ## Quizzes
 
+- **Every question stands alone.** It is asked again in reviews, weeks later, with no lesson above
+  it and no question before it. Never "the code above", "Same `img`", "the lesson's table": put the
+  code, the numbers or the picture (`figure`) in the question itself, even when that repeats the lesson.
+  Submissions warn when a prompt points back.
+
 - Order: `new` items from recall → apply → transfer; then reviews; then retries.
 - **Distractors encode real misconceptions.** Every wrong choice should be wrong for a reason a
   learner might actually have, with a `misconception` tag (reuse tags so they aggregate) and a `why`.

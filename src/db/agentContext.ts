@@ -11,7 +11,7 @@ import {chatsSince, chatFlagAbout} from './chats.ts';
 import {listConcepts} from './concepts.ts';
 import type {Ctx} from './context.ts';
 import {contractVersion} from './contract.ts';
-import {blocksWithErrors, dueReport, subjectOfFeedback} from './due.ts';
+import {blocksWithErrors, dueReport, questionsLeaningOnLesson, subjectOfFeedback} from './due.ts';
 import {listFeedback, tutorSees, unansweredAsks, unresolvedFlags} from './feedback.ts';
 import {calibrationOf} from './estimate.ts';
 import {examResults} from './exams.ts';
@@ -166,6 +166,8 @@ function subjectContext(ctx: Ctx, subject: Subject, since: string, contextSince:
     // Checkups the learner finished since the last run, now there is nothing left to give away (M12).
     exams: examResults(ctx, subject.id, since),
     widget_errors: blocksWithErrors(ctx, subject.id),
+    // Questions that point back at their lesson ("the code above"): a review asks them alone. Rewrite in place.
+    leans_on_lesson: questionsLeaningOnLesson(ctx, subject.id),
     // The last placement-kind quiz: the first one, or the latest frontier day (M15).
     last_placement: (ctx.db.query("SELECT MAX(day) AS day FROM quizzes WHERE subject_id = ? AND kind = 'placement'").get(subject.id) as {day: string | null}).day,
     budget: {

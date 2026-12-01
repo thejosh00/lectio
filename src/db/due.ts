@@ -6,6 +6,7 @@
  * waiting, or a build of one of its proposals is waiting for it to check. Most hours it
  * says no, and that costs nothing.
  */
+import {leansOn} from '../core/standaloneLint.ts';
 import type {Feedback, Subject} from '../core/types.ts';
 import type {Ctx} from './context.ts';
 import {tutorSees, unansweredAsks, unresolvedFlags} from './feedback.ts';
@@ -55,6 +56,20 @@ export function blocksWithErrors(ctx: Ctx, subjectId?: string): Array<{id: strin
        WHERE b.errors > 0 ${subjectId === undefined ? '' : 'AND l.subject_id = ?'} ORDER BY l.day DESC`,
     )
     .all(...(subjectId === undefined ? [] : [subjectId])) as Array<{id: string; lesson_id: string; subject_id: string; type: string; errors: number; last_error: string | null}>;
+}
+
+/**
+ * The subject's active questions whose prompt points back at their lesson ("the code above",
+ * "Same `img`"), so a review asks them without what they need. The tutor rewrites them in place.
+ */
+export function questionsLeaningOnLesson(ctx: Ctx, subjectId: string): Array<{id: string; lesson_id: string | null; prompt: string; leans_on: string[]}> {
+  const rows = ctx.db
+    .query("SELECT id, lesson_id, prompt FROM questions WHERE subject_id = ? AND status = 'active' ORDER BY added")
+    .all(subjectId) as Array<{id: string; lesson_id: string | null; prompt: string}>;
+  return rows.flatMap(r => {
+    const leans_on = leansOn(r.prompt);
+    return leans_on.length === 0 ? [] : [{...r, leans_on}];
+  });
 }
 
 function hasConcepts(ctx: Ctx, subject: Subject): boolean {

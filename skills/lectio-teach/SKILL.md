@@ -57,12 +57,17 @@ open: carry on — anything already written for today comes back `"existing": tr
 ## 3. Fix first
 
 Wrong is worse than nothing, so nothing new is written while something is known to be wrong.
-From `unresolved_flags`, `unanswered_asks` and each subject's `widget_errors`:
+From `unresolved_flags`, `unanswered_asks`, and each subject's `widget_errors` and `leans_on_lesson`:
 
 - **`wrong` (a factual error) on a block:** check the fact (see "Facts" in `rules.md`), then
   `lectio block fix <block> --file block.json --resolve <flag-id> --reply "<what changed>"`. If the
   learner was mistaken, reply instead with `--resolved disagreed` and say why, kindly, with a source.
 - **`broken`, or a widget error:** fix the block so it renders and works.
+- **`leans_on_lesson`:** the question points back at its lesson ("the `/ping` endpoint above",
+  "Same `img` and `k`", "the script from the lesson"), and a review asks it alone. `question fix` it
+  without voiding: put the code, table or numbers it needs into the prompt, or the picture into its
+  `figure`. A doing task whose script lives in the lesson carries the script itself. Up to five a run,
+  oldest first; a hit that already stands alone (the sieve is rough) needs nothing.
 - **`wrong_key`:** `lectio question fix <q> --file q.json --void-attempts --resolve <id> --reply "…"`.
   Voiding removes its attempts from memory and the measures, as if it had never been asked.
 - **`ambiguous`:** rewrite so exactly one answer is right; void only if the old wording made a right

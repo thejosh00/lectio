@@ -13,6 +13,7 @@ import {daysBetween, isDay} from '../core/time.ts';
 import {isQuizKind, type ItemRole, type Lesson, type Question, type Quiz, type QuizKind, type Subject} from '../core/types.ts';
 import {questionSeconds} from '../blocks/question.ts';
 import {questionFigureAssets, questionFigureWarnings} from '../core/figureLint.ts';
+import {standaloneWarnings} from '../core/standaloneLint.ts';
 import {dayBudgetWarning, learnerQuizEstimate, type QuizLearnerEstimate} from '../core/estimate.ts';
 import {calibrationOf, dayLessonEstimate, quizSeconds} from './estimate.ts';
 import {assetLabels, svgWarnings} from './assets.ts';
@@ -199,7 +200,7 @@ const genericMinutes = (seconds: number) => Math.max(1, Math.round(seconds / 60)
 function figureWarningsOf(ctx: Ctx, items: readonly QuizItemInput[]): string[] {
   const questions = items.flatMap((item, i) => (item.question === undefined ? [] : [{question: item.question, path: `items[${i}].question`}]));
   const svg = svgWarnings(ctx, questionFigureAssets(questions.map(q => q.question)));
-  return questions.flatMap(q => questionFigureWarnings(q.question, q.path, svg));
+  return questions.flatMap(q => [...questionFigureWarnings(q.question, q.path, svg), ...standaloneWarnings(q.question, q.path)]);
 }
 
 /** Things worth saying about a valid quiz's predictions: missing ones, and new items aimed off target. */
