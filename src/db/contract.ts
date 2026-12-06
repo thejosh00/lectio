@@ -19,6 +19,7 @@ export function contractOptions(ctx: Ctx): ContractOptions {
       target_accuracy: n('target_accuracy'),
       desired_retention: n('desired_retention'),
       memory_gap_hours: n('memory_gap_hours'),
+      memory_fit_min_n: n('memory_fit_min_n'),
       context_days: n('context_days'),
       proposals_per_run: n('proposals_per_run'),
       proposals_open_max: n('proposals_open_max'),

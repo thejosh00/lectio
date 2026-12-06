@@ -30,12 +30,13 @@ import {
   type MediaIntroduction,
   type PredictionFact,
 } from '../core/measures.ts';
+import {fitForgettingScale, type ForgettingObservation} from '../core/forgetting.ts';
 import {countedReviews, expectedRecall, reviewsOf} from '../core/memory.ts';
 import {addDaysIso} from '../core/time.ts';
 import type {Question} from '../core/types.ts';
 import {questionType} from '../questions/index.ts';
 import {parseJson, type Ctx} from './context.ts';
-import {memoryOf, reviewCandidates, type ConceptFacts} from './memory.ts';
+import {forgettingObservations, memoryFit, memoryOf, reviewCandidates, type ConceptFacts} from './memory.ts';
 import {getQuestion} from './questions.ts';
 import {numberSetting} from './settings.ts';
 import {getSubject} from './subjects.ts';
@@ -129,21 +130,39 @@ function recentAccuracy(ctx: Ctx, subjectId: string, before: string, target: num
 /**
  * What the memory model alone expects for some concepts on a day, knowing only the reviews
  * counted before `before`: the lowest FSRS recall over them, or null if none has a memory.
+ * `fitted` uses the subject's forgetting scale fitted only on outcomes before `before` (#9),
+ * so the formula is scored out of sample; `plain` is FSRS with a scale of 1.
  */
-function memoryModel(ctx: Ctx, conceptIds: readonly string[]): (ids: readonly string[], before: string, day: string) => number | null {
+function memoryModel(ctx: Ctx, conceptIds: readonly string[]): (ids: readonly string[], before: string, day: string) => {fitted: number; plain: number} | null {
   const candidates = reviewCandidates(ctx, conceptIds);
   const concepts = new Map(
     conceptIds.length === 0
       ? []
-      : (ctx.db.query(`SELECT id, status, introduced FROM concepts WHERE id IN (${conceptIds.map(() => '?').join(', ')})`).all(...conceptIds) as Array<ConceptFacts & {id: string}>).map(c => [c.id, c]),
+      : (ctx.db.query(`SELECT id, status, introduced, subject_id FROM concepts WHERE id IN (${conceptIds.map(() => '?').join(', ')})`).all(...conceptIds) as Array<ConceptFacts & {id: string; subject_id: string}>).map(c => [c.id, c]),
   );
   const desired = numberSetting(ctx.db, 'desired_retention');
-  return (ids, before, day) =>
-    expectedRecall(
-      ids.map(id => reviewsOf(countedReviews((candidates.get(id) ?? []).filter(a => a.at < before), concepts.get(id) ?? {status: 'planned', introduced: null}))),
-      day,
-      desired,
-    );
+  const minN = numberSetting(ctx.db, 'memory_fit_min_n');
+  const observations = new Map<string, ForgettingObservation[]>();
+  const fits = new Map<string, number>();
+  const scaleBefore = (subjectId: string, before: string) => {
+    const key = `${subjectId} ${before}`;
+    let k = fits.get(key);
+    if (k === undefined) {
+      let all = observations.get(subjectId);
+      if (all === undefined) observations.set(subjectId, (all = forgettingObservations(ctx, subjectId)));
+      k = fitForgettingScale(all.filter(o => o.at < before), minN).forgetting_scale;
+      fits.set(key, k);
+    }
+    return k;
+  };
+  return (ids, before, day) => {
+    const histories = ids.map(id => reviewsOf(countedReviews((candidates.get(id) ?? []).filter(a => a.at < before), concepts.get(id) ?? {status: 'planned', introduced: null})));
+    const plain = expectedRecall(histories, day, desired);
+    if (plain === null) return null;
+    const subjectId = ids.map(id => concepts.get(id)?.subject_id).find(s => s !== undefined);
+    const k = subjectId === undefined ? 1 : scaleBefore(subjectId, before);
+    return {fitted: k === 1 ? plain : expectedRecall(histories, day, desired, k)!, plain};
+  };
 }
 
 /**
@@ -178,8 +197,11 @@ export function predictionFacts(ctx: Ctx, subjectId?: string): Array<PredictionF
   return rows.map(row => {
     const ids = conceptsOf.get(row.question_id) ?? [];
     const day = ctx.dayOf(row.at);
-    const formula = model(ids, row.quiz_added, day) ?? recentAccuracy(ctx, row.subject_id, row.quiz_added, target);
-    return {attempt_id: row.id, question_id: row.question_id, role: row.role, concepts: ids, day, predicted: row.predicted, formula, score: row.score, answer: parseJson<unknown>(row.answer, null)};
+    const recall = model(ids, row.quiz_added, day);
+    const fallback = recall === null ? recentAccuracy(ctx, row.subject_id, row.quiz_added, target) : 0;
+    const formula = recall?.fitted ?? fallback;
+    const formula_default = recall?.plain ?? fallback;
+    return {attempt_id: row.id, question_id: row.question_id, role: row.role, concepts: ids, day, predicted: row.predicted, formula, formula_default, score: row.score, answer: parseJson<unknown>(row.answer, null)};
   });
 }
 
@@ -191,7 +213,10 @@ export function examFacts(ctx: Ctx, subjectId?: string): ExamFact[] {
     (ctx.db.query("SELECT a.id, z.added FROM attempts a JOIN quizzes z ON z.id = a.quiz_id WHERE a.context = 'exam'").all() as Array<{id: string; added: string}>).map(r => [r.id, r.added]),
   );
   const model = memoryModel(ctx, [...new Set(facts.flatMap(f => f.concepts))]);
-  return facts.map(f => ({...f, expected: model(f.concepts, added.get(f.id) ?? f.at, f.day)}));
+  return facts.map(f => {
+    const recall = model(f.concepts, added.get(f.id) ?? f.at, f.day);
+    return {...f, expected: recall?.fitted ?? null, expected_default: recall?.plain ?? null};
+  });
 }
 
 /** Lessons grouped by the playbook version that wrote them, with what they introduced and how their new items went (M13). */
@@ -350,8 +375,14 @@ function predictionsReport(ctx: Ctx, subjectId?: string) {
   const facts = predictionFacts(ctx, subjectId);
   const answers = new Map(facts.map(f => [f.attempt_id, f.answer]));
   const report = predictions(facts.map(({answer: _answer, ...fact}) => fact));
+  // The learner's forgetting scale the formula uses now (#9): the subject's, or each subject's.
+  const fit =
+    subjectId !== undefined
+      ? memoryFit(ctx, subjectId)
+      : (ctx.db.query("SELECT id FROM subjects WHERE status = 'active' ORDER BY id").all() as Array<{id: string}>).map(s => ({subject_id: s.id, ...memoryFit(ctx, s.id)}));
   return {
     ...report,
+    fit,
     surprises: report.surprises.map(s => {
       const prompt = getQuestion(ctx, s.question_id)?.prompt ?? '';
       return {...s, prompt: prompt.length > 240 ? `${prompt.slice(0, 239)}…` : prompt, answer: answers.get(s.attempt_id) ?? null, concept_keys: s.concepts.map(c => conceptKey(ctx, c))};

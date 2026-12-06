@@ -21,7 +21,7 @@ import {attemptFromRow, outcomeOf, type AttemptRow, type Outcome} from './attemp
 import {conceptIds} from './concepts.ts';
 import type {Ctx} from './context.ts';
 import {getLesson, invalid, requireLessonOf, subjectFacts} from './lessons.ts';
-import {dueConcepts} from './memory.ts';
+import {dueConcepts, refitMemory} from './memory.ts';
 import {checkVariant, getQuestion, insertQuestion, learnerView, retireQuestion, type LearnerQuestion} from './questions.ts';
 import {resolveId} from './refs.ts';
 import {runFor} from './runs.ts';
@@ -179,6 +179,8 @@ export function maybeFinishQuiz(ctx: Ctx, quizId: string): boolean {
   if (progress.graded < progress.total) return false;
   ctx.db.query("UPDATE quizzes SET state = 'finished', finished = ? WHERE id = ?").run(ctx.now(), quiz.id);
   ctx.event('quiz', quiz.id, {kind: 'finished', score: progress.score});
+  // A finished checkup's first tries feed the learner's forgetting scale (#9).
+  if (quiz.kind === 'exam') refitMemory(ctx, quiz.subject_id);
   return true;
 }
 

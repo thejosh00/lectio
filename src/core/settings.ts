@@ -43,6 +43,7 @@ export const SETTINGS: Record<string, SettingSpec> = {
   practice_max: {default: '10', summary: 'questions in a practice quiz', validate: integer(1)},
   target_accuracy: {default: '0.85', summary: 'same-day first-try accuracy the tutor aims for', validate: fraction},
   desired_retention: {default: '0.9', summary: 'the recall probability reviews are scheduled for (FSRS)', validate: fraction},
+  memory_fit_min_n: {default: '30', summary: "delayed outcomes in a subject before the memory formula fits the learner's own forgetting scale (below it, plain FSRS)", validate: integer(1)},
   memory_gap_hours: {default: '20', summary: 'hours since last meeting a concept for a review to count as delayed', validate: integer(1)},
   context_days: {default: '30', summary: "how far back the tutor's context has detail; older is aggregates only", validate: integer(1)},
   chrome_path: {default: undefined, summary: 'Chrome, for `widget check --frames` (default: the standard macOS location)'},

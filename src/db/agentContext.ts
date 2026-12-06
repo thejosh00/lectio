@@ -19,7 +19,7 @@ import {armOf} from './experiments.ts';
 import {improvementsContext} from './improvements.ts';
 import {lessonDetail, listLessons, readinessOf, unfinishedLessons} from './lessons.ts';
 import {attemptFacts, progressReport} from './measures.ts';
-import {memoryOf} from './memory.ts';
+import {forgettingScale, memoryOf} from './memory.ts';
 import {LEARNER_SCOPE, noteView, subjectScope} from './notes.ts';
 import {playbookView} from './playbook.ts';
 import {getQuestion} from './questions.ts';
@@ -79,6 +79,7 @@ function subjectContext(ctx: Ctx, subject: Subject, since: string, contextSince:
       (taughtWith.get(key) ?? taughtWith.set(key, new Set()).get(key)!).add(row.type);
     }
   }
+  const scale = forgettingScale(ctx, subject.id);
   const concepts = listConcepts(ctx, subject.id).map(c => {
     const memory = memoryOf(ctx, c.id, today);
     return {
@@ -95,7 +96,8 @@ function subjectContext(ctx: Ctx, subject: Subject, since: string, contextSince:
       reps: memory?.reps ?? 0,
       lapses: memory?.lapses ?? 0,
       // Days until recall falls to 90% after a review (FSRS): how durable it is, where recall_now is only how it stands today (M20).
-      stability_days: memory === null ? null : Math.round(memory.stability * 10) / 10,
+      // On the learner's own forgetting scale (#9): FSRS stability ÷ the subject's k.
+      stability_days: memory === null ? null : Math.round((memory.stability / scale) * 10) / 10,
       // The kinds of block that have taught it, in lessons the learner opened (the arm they were shown).
       taught_with: [...(taughtWith.get(c.key) ?? [])].sort(),
     };

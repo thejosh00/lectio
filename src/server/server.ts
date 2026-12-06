@@ -15,6 +15,7 @@ import {EventHub, eventsSince, isExamEvent, latestEventSeq, type StoredEvent} fr
 import {seesExams, roleOf} from '../core/permissions.ts';
 import {assetFile} from '../db/assets.ts';
 import {getSetting} from '../db/settings.ts';
+import {ensureMemoryFits} from '../db/memory.ts';
 import {handleApi} from './api.ts';
 import {checkRequest, parseAllowedHosts} from './hostCheck.ts';
 import {staticRoutes} from './static.ts';
@@ -159,6 +160,8 @@ export function startServer(options: ServeOptions): RunningServer {
   const now = options.now ?? nowIso;
   const hub = new EventHub();
   const deps: AppDeps = {db, hub, now, ...(options.dataDir === undefined ? {} : {dataDir: options.dataDir, startedAt: now()})};
+  // A database from before #9 gets its first fit of the learner's forgetting scale.
+  ensureMemoryFits(new Ctx(deps, 'lectio'));
   // What health says about the daily backup (R30): its time and whether it has stopped. Nothing without a data folder.
   const backupHealth = () => {
     if (deps.dataDir === undefined) return {};

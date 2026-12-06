@@ -69,14 +69,14 @@ export const reviewsOf = (counted: readonly ReviewCandidate[]): Review[] =>
 
 /**
  * What the memory model alone expects on `day`: the lowest recall over the concepts that
- * have a memory, each replayed from its reviews. Null when none of them has one yet.
+ * have a memory, each replayed from its reviews, on a forgetting scale (1: plain FSRS). Null when none of them has one yet.
  */
-export function expectedRecall(histories: ReadonlyArray<readonly Review[]>, day: string, desiredRetention: number): number | null {
+export function expectedRecall(histories: ReadonlyArray<readonly Review[]>, day: string, desiredRetention: number, forgettingScale = 1): number | null {
   let lowest: number | null = null;
   for (const reviews of histories) {
     const state = replay(reviews, desiredRetention);
     if (state === null) continue;
-    const recall = recallOn(state, day);
+    const recall = recallOn(state, day, forgettingScale);
     if (lowest === null || recall < lowest) lowest = recall;
   }
   return lowest;
@@ -122,8 +122,11 @@ export function replay(reviews: readonly Review[], desiredRetention: number): Me
   };
 }
 
-/** The probability of recalling it on `day` (FSRS retrievability), 0–1. */
-export function recallOn(memory: {stability: number; last_review_day: string}, day: string): number {
+/**
+ * The probability of recalling it on `day` (FSRS retrievability), 0–1. `forgettingScale`
+ * (#9, see forgetting.ts) stretches elapsed time; 1 is plain FSRS.
+ */
+export function recallOn(memory: {stability: number; last_review_day: string}, day: string, forgettingScale = 1): number {
   const elapsed = Math.max(0, daysBetween(memory.last_review_day, day));
-  return forgetting_curve(default_w, elapsed, memory.stability);
+  return forgetting_curve(default_w, elapsed * forgettingScale, memory.stability);
 }

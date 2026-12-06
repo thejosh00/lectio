@@ -289,6 +289,12 @@ export interface PredictionFact {
    * new one, the subject's recent same-day accuracy. Worked out by the loader.
    */
   formula: number;
+  /**
+   * The same with plain FSRS (forgetting scale 1), for comparison (#9): `formula` uses the
+   * learner's forgetting scale as fitted from what was known when the quiz was written.
+   * Absent, it is `formula`.
+   */
+  formula_default?: number;
   /** The first try's score, 0–1: what both are scored against. */
   score: number;
 }
@@ -312,6 +318,8 @@ export interface Predictions {
   n: number;
   tutor: Forecast;
   formula: Forecast;
+  /** Plain FSRS on the same items (#9): what `formula` was before it learned this learner's forgetting scale. */
+  formula_default: Forecast;
   /** 1 − tutor Brier ÷ formula Brier: above 0, the tutor knows the learner better than the formula. */
   skill: number | null;
   by_role: Array<{role: string; n: number; tutor_brier: number | null; formula_brier: number | null}>;
@@ -354,6 +362,7 @@ export function predictions(facts: readonly PredictionFact[]): Predictions {
     n: facts.length,
     tutor: forecast(facts, tutor),
     formula: forecast(facts, formula),
+    formula_default: forecast(facts, f => f.formula_default ?? f.formula),
     skill: tutorBrier === null || formulaBrier === null || formulaBrier === 0 ? null : round3(1 - tutorBrier / formulaBrier),
     by_role: grouped(f => f.role).map(([role, list]) => ({role, n: list.length, tutor_brier: brier(list, tutor), formula_brier: brier(list, formula)})),
     by_week: grouped(f => weekOf(f.day)).map(([week, list]) => ({week, n: list.length, tutor_brier: brier(list, tutor), formula_brier: brier(list, formula)})),
@@ -370,6 +379,8 @@ export function predictions(facts: readonly PredictionFact[]): Predictions {
 export interface ExamFact extends AttemptFact {
   /** FSRS recall that day from the reviews counted before the checkup was written (the lowest over its concepts); null without a memory. */
   expected: number | null;
+  /** The same with plain FSRS (forgetting scale 1), for comparison (#9). */
+  expected_default?: number | null;
 }
 
 export interface ExamOutcomes {

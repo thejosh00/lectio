@@ -394,6 +394,18 @@ const MIGRATIONS: string[] = [
   ALTER TABLE chats ADD COLUMN seconds REAL NOT NULL DEFAULT 0;
   ALTER TABLE chat_messages ADD COLUMN reaction TEXT;
   `,
+  `
+  -- #9: the learner's own forgetting scale per subject, fitted from their delayed outcomes:
+  -- a multiplier on elapsed time in the FSRS forgetting curve (1: plain FSRS).
+  CREATE TABLE memory_fit (
+    subject_id       TEXT PRIMARY KEY REFERENCES subjects(id),
+    forgetting_scale REAL NOT NULL,
+    n                INTEGER NOT NULL,
+    brier_default    REAL,
+    brier_fitted     REAL,
+    fitted_at        TEXT NOT NULL
+  );
+  `,
 ];
 
 export interface OpenOptions {
