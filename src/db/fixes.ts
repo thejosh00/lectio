@@ -5,7 +5,6 @@
  */
 import {usageError} from '../core/errors.ts';
 import {questionFigureAssets, questionFigureWarnings} from '../core/figureLint.ts';
-import {standaloneWarnings} from '../core/standaloneLint.ts';
 import {examQuestionProblems, Invalid, readQuestion} from '../core/submission.ts';
 import type {Question} from '../core/types.ts';
 import {Node} from '../core/validate.ts';
@@ -39,5 +38,5 @@ export function fixQuestion(
     resolution: 'fixed',
     matches: row => (row.target === 'question' && row.target_id === question.id) || (row.target === 'attempt' && attemptsOf.has(row.target_id)),
   });
-  return {question: getQuestion(ctx, fixed.id)!, changed, voided, resolved, warnings: [...questionFigureWarnings(read, 'question', svgWarnings(ctx, questionFigureAssets([read]))), ...standaloneWarnings(read, 'question')]};
+  return {question: getQuestion(ctx, fixed.id)!, changed, voided, resolved, warnings: questionFigureWarnings(read, 'question', svgWarnings(ctx, questionFigureAssets([read])))};
 }

@@ -12,7 +12,6 @@ import {blockType} from '../blocks/index.ts';
 import {SECONDS_PER_WORD} from '../blocks/types.ts';
 import {AppError, EXIT_ERROR, EXIT_USAGE, failed, notFound, usageError} from '../core/errors.ts';
 import {blockFigureWarnings, figureAssets, lessonFigureWarnings, questionFigureAssets, questionFigureWarnings} from '../core/figureLint.ts';
-import {standaloneWarnings} from '../core/standaloneLint.ts';
 import {LESSON_RATINGS, SKIP_REASONS} from '../core/feedbackKinds.ts';
 import {lessonReadiness, type Readiness} from '../core/schedule.ts';
 import {armEstimates, Invalid, readBlock, readLesson, type LessonInput, type SubjectFacts} from '../core/submission.ts';
@@ -165,7 +164,6 @@ function lessonWarnings(ctx: Ctx, input: LessonInput, subject: Subject, learner:
     ...(overDay === null ? [] : [overDay]),
     ...lessonFigureWarnings(input.blocks, svg),
     ...input.questions.flatMap((q, i) => questionFigureWarnings(q, `questions[${i}]`, svg)),
-    ...input.questions.flatMap((q, i) => standaloneWarnings(q, `questions[${i}]`)),
   ];
 }
 

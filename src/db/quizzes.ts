@@ -13,7 +13,7 @@ import {daysBetween, isDay} from '../core/time.ts';
 import {isQuizKind, type ItemRole, type Lesson, type Question, type Quiz, type QuizKind, type Subject} from '../core/types.ts';
 import {questionSeconds} from '../blocks/question.ts';
 import {questionFigureAssets, questionFigureWarnings} from '../core/figureLint.ts';
-import {standaloneWarnings} from '../core/standaloneLint.ts';
+import {leansOn} from '../core/standaloneLint.ts';
 import {dayBudgetWarning, learnerQuizEstimate, type QuizLearnerEstimate} from '../core/estimate.ts';
 import {calibrationOf, dayLessonEstimate, quizSeconds} from './estimate.ts';
 import {assetLabels, svgWarnings} from './assets.ts';
@@ -202,7 +202,7 @@ const genericMinutes = (seconds: number) => Math.max(1, Math.round(seconds / 60)
 function figureWarningsOf(ctx: Ctx, items: readonly QuizItemInput[]): string[] {
   const questions = items.flatMap((item, i) => (item.question === undefined ? [] : [{question: item.question, path: `items[${i}].question`}]));
   const svg = svgWarnings(ctx, questionFigureAssets(questions.map(q => q.question)));
-  return questions.flatMap(q => [...questionFigureWarnings(q.question, q.path, svg), ...standaloneWarnings(q.question, q.path)]);
+  return questions.flatMap(q => questionFigureWarnings(q.question, q.path, svg));
 }
 
 /** Things worth saying about a valid quiz's predictions: missing ones, and new items aimed off target. */
@@ -391,7 +391,7 @@ export function reviseQuiz(ctx: Ctx, quiz: Quiz, input: {quiz: unknown; diagrams
 
 /**
  * Practice: the one quiz the app assembles. For each due concept, earliest due first, one
- * active question tagged with it, preferring the one answered least recently. No
+ * active question tagged with it that stands alone, preferring the one answered least recently. No
  * judgement is involved, so it needs no tutor.
  */
 export function assemblePractice(ctx: Ctx, subject: Subject, max?: number): {quiz: Quiz | null; existing: boolean; due: number} {
@@ -404,13 +404,14 @@ export function assemblePractice(ctx: Ctx, subject: Subject, max?: number): {qui
     if (picked.length >= cap) break;
     const candidates = ctx.db
       .query(
-        `SELECT q.id, (SELECT MAX(a.at) FROM attempts a WHERE a.question_id = q.id) AS last
+        `SELECT q.id, q.prompt, (SELECT MAX(a.at) FROM attempts a WHERE a.question_id = q.id) AS last
          FROM questions q JOIN question_concepts qc ON qc.question_id = q.id
          WHERE qc.concept_id = ? AND q.status = 'active'
          ORDER BY last IS NOT NULL, last, q.added`,
       )
-      .all(concept.concept_id) as Array<{id: string; last: string | null}>;
-    const choice = candidates.find(c => !picked.includes(c.id));
+      .all(concept.concept_id) as Array<{id: string; prompt: string; last: string | null}>;
+    // One that points back at its lesson ("Same `img` as above") can't be answered here: skip it until it is rewritten.
+    const choice = candidates.find(c => !picked.includes(c.id) && leansOn(c.prompt).length === 0);
     if (choice !== undefined) picked.push(choice.id);
   }
   if (picked.length === 0) return {quiz: null, existing: false, due: due.length};

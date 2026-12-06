@@ -66,8 +66,9 @@ From `unresolved_flags`, `unanswered_asks`, and each subject's `widget_errors` a
 - **`leans_on_lesson`:** the question points back at its lesson ("the `/ping` endpoint above",
   "Same `img` and `k`", "the script from the lesson"), and a review asks it alone. `question fix` it
   without voiding: put the code, table or numbers it needs into the prompt, or the picture into its
-  `figure`. A doing task whose script lives in the lesson carries the script itself. Up to five a run,
-  oldest first; a hit that already stands alone (the sieve is rough) needs nothing.
+  `figure`. A doing task whose script lives in the lesson carries the script itself. Practice skips
+  these until they are rewritten, so their concepts go unreviewed: do every one, oldest first. The
+  fix itself is refused while the prompt still points back.
 - **`wrong_key`:** `lectio question fix <q> --file q.json --void-attempts --resolve <id> --reply "…"`.
   Voiding removes its attempts from memory and the measures, as if it had never been asked.
 - **`ambiguous`:** rewrite so exactly one answer is right; void only if the old wording made a right

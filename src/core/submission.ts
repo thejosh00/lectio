@@ -12,6 +12,7 @@ import {questionSeconds} from '../blocks/question.ts';
 import {questionType, questionTypeNames, PLANNED_QUESTION_TYPES} from '../questions/index.ts';
 import {AIMS, CONCEPT_ROLES, DAILY_ROLES, type Aim, type ConceptRole, type ConceptStatus, type ItemRole, type QuizKind} from './types.ts';
 import {Node, SLUG, byteLength, formatIssue, type Issue} from './validate.ts';
+import {standaloneProblem} from './standaloneLint.ts';
 
 export interface SubjectFacts {
   /** key → status, for every concept in the subject. */
@@ -83,7 +84,10 @@ export function readQuestion(node: Node, facts: SubjectFacts, options: {needsRef
   const aim = node.get('aim').oneOf(AIMS);
   const difficulty = node.get('difficulty').number({integer: true, min: 1, max: 5});
   const concepts = conceptList(node.get('concepts'), facts, 1);
-  const prompt = node.get('prompt').string({max: 4000});
+  const promptNode = node.get('prompt');
+  const prompt = promptNode.string({max: 4000});
+  const leaning = prompt === undefined ? undefined : standaloneProblem(prompt);
+  if (leaning !== undefined) promptNode.fail(leaning);
   const explanation = node.get('explanation').string({max: 4000});
   const hints = node.get('hints').present ? (node.get('hints').stringArray({max: 5, item: {max: 1000}}) ?? []) : [];
   const variantOf = node.get('variant_of').optionalString({max: 40});
@@ -97,6 +101,7 @@ export function readQuestion(node: Node, facts: SubjectFacts, options: {needsRef
     else node.issues.push(...checked.issues);
   }
   if (typeName === undefined || type === undefined || aim === undefined || difficulty === undefined || prompt === undefined || explanation === undefined || body === undefined) return undefined;
+  if (leaning !== undefined) return undefined;
   if (options.needsRef && ref === undefined) return undefined;
   if (figure === undefined || answerFigure === undefined) return undefined;
   return {ref: ref ?? null, type: typeName, aim, difficulty, concepts, prompt, body, explanation, hints, variant_of: variantOf?.trim() || null, figure, answer_figure: answerFigure};

@@ -779,7 +779,7 @@ export function agentsDocument(options: ContractOptions): string {
     'the approaches that taught them, your `predicted`, confidence, hints, seconds, misconception, `gap_hours`), `measures`,',
     '`exams` (checkups the learner finished since your last run, every question and answer), `last_placement`, `widget_errors`,',
     '`leans_on_lesson` (active questions whose prompt points back at their lesson — "the code above", "Same `img`" —',
-    'so a review asks them without it; each with what it `leans_on`) and',
+    'so a review asks them without it, and practice skips them until rewritten; a submission that points back is refused; each with what it `leans_on`) and',
     '`budget` with `calibration` (this learner\'s pace against the generic estimate).',
     'Then `regrade`, `feedback_since_last_run`, `unresolved_flags`,',
     '`unanswered_asks`, `chats_since_last_run` (the learner\'s chats with lectio\'s chat since your last run: what each was',
