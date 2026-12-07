@@ -1,11 +1,12 @@
 # lectio — architecture
 
-Last checked against: `07da242` on 2026-12-01
+Last checked against: `cca7750` on 2026-12-07
 
 ## Purpose and boundaries
 
 A personal tutor for one learner per instance: the app keeps the subjects, lessons, quizzes and
-the gradebook, schedules reviews per concept with FSRS, and enforces who may do what. Three
+the gradebook, schedules reviews per concept with FSRS, its forgetting rate fitted per subject
+to this learner (#9, `src/core/forgetting.ts`), and enforces who may do what. Three
 skills run by otto do all the judgement: a tutor teaches, an examiner writes independent
 checkups, and a builder builds the approved proposals to improve lectio itself.
 
@@ -36,16 +37,17 @@ flowchart LR
 |---|---|---|
 | CLI | `src/cli.ts`, `src/commands/`, `src/client.ts` | `serve`, `service`, `token`, `login` and the local checks run locally; the rest are HTTP calls |
 | Local checks | `src/local/` | `figure check`, `widget check`, `tools` run where the tutor runs (headless Chrome if present) |
-| Server | `src/server/server.ts` | Bun.serve: web bundle, the JSON API, event stream, assets, widget documents |
+| Server | `src/server/server.ts` | Bun.serve: web bundle, the JSON API, event stream, assets, widget documents. At start, fits the forgetting rate of each subject that has memories and no fit yet (`ensureMemoryFits` in `src/db/memory.ts`) |
 | Request guard | `src/server/hostCheck.ts` | Host/Origin check before every route except "/" and the static files, which carry no data and are served unguarded (`src/server/server.ts`) |
 | Static files | `src/server/static.ts` | `/fonts/*`, `/katex/*`, `/mermaid/*`: the page's fonts, KaTeX and mermaid from the installed packages, not a CDN |
 | Diagram check | `src/server/diagrams.ts` | Runs mermaid's parser when a lesson is written, so a broken diagram is refused |
+| Standalone-question check | `src/core/standaloneLint.ts`, called from `readQuestion` in `src/core/submission.ts` | A question whose prompt points back at its lesson ("Same `img` as above") is refused in a lesson, quiz, checkup or question fix; practice (`assemblePractice` in `src/db/quizzes.ts`) skips old ones that do (cca7750) |
 | API router | `src/server/api.ts`, `src/server/routes/` | Each route names the roles that may call it; the router refuses the rest |
 | Roles | `src/core/permissions.ts` | `agent:builder` is the builder, `agent:examiner` the examiner, any other agent the tutor, `you` the learner |
 | Chat | `src/server/chat.ts`, `src/db/chats.ts` (what it may see: the lesson or answered question, learner notes, concepts in memory, recent misses, syllabus), `src/core/chatContext.ts`, `src/chat/prompt.md`; in the page `src/web/Chat.tsx` (pages offer what's on screen with `useChatAbout` in `src/web/state.ts`) | A turn of the learner's chat: refuses checkups, builds the prompt from the lesson or answered question and the transcript, runs `claude -p` (one turn at a time, 120 s, killed when the page goes away), streams the reply |
 | Background | `src/server/background.ts` | Hourly: daily backup, expire checkups that waited too long |
 | Data layer | `src/db/` | Schema, migrations, auth, lessons, quizzes, memory, exams, proposals, events |
-| Pure core | `src/core/` | Validation, schedule, FSRS wrapper (`src/core/memory.ts`, `ts-fsrs` pinned), measures, errors |
+| Pure core | `src/core/` | Validation, schedule, FSRS wrapper (`src/core/memory.ts`, `ts-fsrs` pinned), the per-subject forgetting scale k that stretches FSRS's forgetting curve and its fit (`src/core/forgetting.ts`, #9), measures, errors |
 | Blocks and questions | `src/blocks/`, `src/questions/` | One module per lesson block type and question type |
 | Widget sandbox | `src/server/widgets.ts`, `src/core/widget.ts` | Serves widgets under a CSP sandbox: opaque origin, no network |
 | Web app | `src/web/` | React 19, bundled by Bun from `src/web/index.html` |
@@ -58,6 +60,7 @@ flowchart LR
 | State | Where | Survives a crash? | Backed up? |
 |---|---|---|---|
 | The database (subjects, lessons, attempts, memory, checkups, proposals, tokens, sessions, settings, events) | lectio.db in the data directory (`--dir`, else LECTIO_DIR, else ~/.lectio; `src/config.ts`) | yes: WAL, busy timeout 5 s | daily VACUUM INTO backups/, newest 14 kept (`src/db/backup.ts`). A daily backup that fails only logs, so one that has stopped for 36 hours is said aloud: `backupStatus` in `src/db/backup.ts` (I26) |
+| The forgetting-rate fit (`memory_fit`: per subject the scale k, n outcomes, Brier plain and fitted, `fitted_at`; `src/db/database.ts`) | in the database, so as above. Refitted (`refitMemory` in `src/db/memory.ts`) whenever a concept's memory is recomputed (`refreshMemory`) and when a checkup finishes; k is 1 (plain FSRS) below `memory_fit_min_n`, default 30 | yes | with the database |
 | Chats (`chats` with the seconds the panel was open, `chat_messages` with the learner's reaction to each reply) | in the database, so as above | yes | with the database |
 | The chat's working folder | chat/ in the data directory: empty, so `claude` finds no CLAUDE.md or project settings | n/a | no |
 | Uploaded assets | assets/ in the data directory, by sha256 | yes: immutable files | copied once into the backups (`src/db/backup.ts`) |
@@ -105,7 +108,7 @@ not include examiner.json, assets/ or logs/.
 | I9 | Agents can't grade themselves: widget-scored attempts stay out of the measures | `tests/e2e/r5-self-scored.test.ts`: "widget-scored attempts are left out of the predictions measure but still count for memory", "widget-scored attempts are left out of the experiment-arm measures" |
 | I10 | The examiner's token lives apart from the tutor's | `tests/e2e/r5-agent-tokens.test.ts`: "the examiner's token goes to its own file, not beside the tutor's, and --as agent:examiner finds it" |
 | I11 | `you` and agent tokens never share a client.json | `tests/e2e/r5-agent-tokens.test.ts`: "lectio login refuses an agent token into a client.json holding \"you\"" |
-| I12 | Checkup answers leave memory and the measures unchanged | `tests/e2e/m12-examiner.test.ts`: "checkup answers leave memory, the existing measures and later reviews' gaps unchanged" |
+| I12 | Checkup answers never enter a concept's FSRS replay (stability, difficulty, reps, lapses, last review) or the retention, same-day accuracy, calibration, misconceptions, question-type and aim measures. By design they feed the subject's forgetting-rate fit (#9): finishing a checkup calls `refitMemory` (`maybeFinishQuiz` in `src/db/quizzes.ts`), and when k changes every concept in the subject gets a new due date (FSRS interval ÷ k), and recall now and `measures.predictions.fit` follow the new k | `tests/e2e/m12-examiner.test.ts`: "checkup answers leave memory, the existing measures and later reviews' gaps unchanged" (below the fit threshold, so k stays 1); `tests/unit/forgetting.test.ts`: "every counted review after the first, against the state before it; checkups against the reviews before them". No test finishes a checkup above `memory_fit_min_n`, so the refit and reschedule on finishing one is **unverified** (see Unverified) |
 | I13 | A foreign Host, or a write with a foreign Origin, gets 403 before any route but "/" (the page bundle, no data) and the static files (`/fonts/*`, `/katex/*`, `/mermaid/*`; no data) | `tests/e2e/r2-host-origin.test.ts`: "a request for a foreign host is refused with 403, naming the host and allowed_hosts", "the refusal reaches every route, even ones that do not exist", "a POST with a foreign Origin is refused with 403". They request `/api/whoami`, `/api/events`, `/api/health`, an unknown path and `POST /api/session`. No test requests "/" or a static file with a foreign Host, so that those two are the only exceptions is **unenforced** |
 | I14 | With no listen_host set, the server binds 127.0.0.1 only | `tests/e2e/r2-file-modes.test.ts`: "with no listen_host set, lectio serve listens on 127.0.0.1 only" |
 | I15 | Data files are private, and serve tightens looser ones | `tests/e2e/r2-file-modes.test.ts`: "a new data directory, database, -wal and -shm are created private", "after lectio serve starts on a data dir with 0644 files, the dirs are 0700 and the files 0600" |
@@ -136,6 +139,7 @@ The design record is `PLAN.md` (principles, data model, contract, milestones); i
 - 2026-11-29 · Chats reach the tutor (M31): `chats_since_last_run`, a reply marked wrong is a `chat` flag, the `chats` measure beside the rest · the learner's own account of a confusion is the best evidence the tutor gets; `tests/e2e/m31-chat-tutor.test.ts` checks no other measure moves · `PLAN.md` §20
 - 2026-11-29 · The learner's chat (M28): the first model call in the app, through local `claude -p` on the learner's subscription · one-shot asks answered on the next run were too slow for "I don't get this"; no API key, nothing to act with · `PLAN.md` §20
 - 2026-11-26 · A stopped daily backup is said by `whoami`, `/api/health`, a banner and `service status` (R30), copied from legenda · a failed backup only logged, and the folder still looked full; lectio's health route already answers without a token, so it carries the time and the flag too · fe33ec2
+- 2026-12-06 · Fit the memory formula's forgetting rate per subject (#9, lectio proposal): one scale k per subject, fitted from delayed reviews and finished checkups' first tries, 1 below `memory_fit_min_n`; checkups now feed memory scheduling through k · FSRS's default parameters overestimated this learner's recall, so reviews came late · e7ef8fd (its commit message is the record; `PLAN.md` §7 still says FSRS defaults)
 
 ## Family
 
@@ -170,3 +174,4 @@ bun run check:migrations   # a change with a migration: runs it on a copy of you
 - `check:migrations` and `test:real` against real data (they read ~/.lectio; not run here).
 - That examiner.json is always created 0600 (written with mode 0600; not in the tightened set).
 - Whether answers to a checkup that is still open already show in the per-concept counts: the query takes every checkup answer and does not ask whether the checkup is finished (`examFacts` in `src/db/measures.ts`), and no test checks. Read, not run.
+- That finishing a checkup refits k and reschedules the subject's concepts: `tests/e2e/m12-examiner.test.ts` (I12) answers one daily question and three checkup questions, far below `memory_fit_min_n` (30), so k stays 1 and nothing is rescheduled; `tests/e2e/p9-fitted-forgetting.test.ts` fits from reviews and calls `ensureMemoryFits` directly, never through a finished checkup or `startServer`. Read, not run.
