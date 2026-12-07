@@ -456,7 +456,7 @@ async function backupCommand(argv: readonly string[], io: LocalIO): Promise<numb
       else io.out(`restored ${result.restored}${result.previous === undefined ? '' : `; the database it replaced is at ${result.previous}`}`);
       return EXIT_OK;
     } catch (error) {
-      return io.fail(describe(error), EXIT_ERROR);
+      return io.fail(describe(error), error instanceof AppError ? error.code : EXIT_ERROR);
     }
   }
   const label = flagValue(args, 'label') ?? 'manual';

@@ -12,6 +12,7 @@
 import {chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, statSync, unlinkSync} from 'node:fs';
 import {basename, join} from 'node:path';
 import {Database} from 'bun:sqlite';
+import {AppError, EXIT_UNAVAILABLE} from '../core/errors.ts';
 import {localDate} from '../core/time.ts';
 import {DB_FILE} from './database.ts';
 import {PRIVATE_DIR, PRIVATE_FILE, dbFiles, tighten} from './fileModes.ts';
@@ -129,9 +130,47 @@ export function backupStatus(dataDir: string, now: Date, since: Date): BackupSta
   return {last: latest?.toISOString() ?? null, stale: now.getTime() - from.getTime() > BACKUP_STALE_MS};
 }
 
+export const IN_USE = 'the database is in use; stop the server (lectio service stop)';
+
+/**
+ * Keep the database a restore is about to replace, every committed write included: those still
+ * in `-wal` too. Refuses (exit 4), touching no file, while anything else holds the write lock;
+ * then checkpoints, and refuses if any frame is left; then `VACUUM INTO` a checked copy.
+ */
+function keepReplaced(target: string, previous: string): void {
+  const db = new Database(target, {readwrite: true});
+  try {
+    db.exec('PRAGMA busy_timeout = 0');
+    // Probe the write lock first: a checkpoint that can't get it still backfills what it can.
+    try {
+      db.exec('BEGIN IMMEDIATE');
+      db.exec('ROLLBACK');
+    } catch (error) {
+      if (/busy|locked/i.test(String(error))) throw new AppError(`${IN_USE}. Nothing was changed.`, EXIT_UNAVAILABLE);
+      throw error;
+    }
+    const done = db.query('PRAGMA wal_checkpoint(TRUNCATE)').get() as {busy: number; log: number; checkpointed: number};
+    if (done.busy !== 0 || done.log !== done.checkpointed) throw new AppError(`${IN_USE}. Nothing was restored.`, EXIT_UNAVAILABLE);
+    const temp = `${previous}.partial`;
+    if (existsSync(temp)) unlinkSync(temp);
+    try {
+      db.query('VACUUM INTO ?').run(temp);
+      chmodSync(temp, PRIVATE_FILE);
+      checkCopy(temp);
+      renameSync(temp, previous);
+    } catch (error) {
+      if (existsSync(temp)) unlinkSync(temp);
+      throw error;
+    }
+  } finally {
+    db.close();
+  }
+}
+
 /**
  * Put a backup back as the instance's database. The server must be stopped: the caller
- * checks. The current file is kept beside it as `lectio.db.before-restore`, and any
+ * probes its URL, and this refuses (exit 4) while anything holds the database. The current
+ * database, -wal included, is kept beside it as `lectio.db.before-restore`, and any
  * asset the backup knows that the instance has lost is copied back.
  */
 export function restoreBackup(dataDir: string, file: string): {restored: string; previous: string | undefined} {
@@ -140,7 +179,7 @@ export function restoreBackup(dataDir: string, file: string): {restored: string;
   checkCopy(source);
   const target = join(dataDir, DB_FILE);
   const previous = existsSync(target) ? `${target}.before-restore` : undefined;
-  if (previous !== undefined) copyFileSync(target, previous);
+  if (previous !== undefined) keepReplaced(target, previous);
   for (const suffix of ['-wal', '-shm']) if (existsSync(target + suffix)) unlinkSync(target + suffix);
   const temp = `${target}.restoring`;
   copyFileSync(source, temp);
