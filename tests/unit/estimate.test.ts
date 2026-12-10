@@ -52,7 +52,10 @@ test('the day budget warning: only when calibrated, and naming both numbers', ()
     "for this learner, the lesson about 12 min and the quiz about 6 min come to about 18 min, over this subject's 15 min/day. Cut an idea rather than compress the sentences.",
   );
   // No quiz yet: its share (15 − 9 = 6) stands in.
-  expect(dayBudgetWarning({...day, lesson: {minutes: 10, calibrated: true}, quiz: null})).toContain("the lesson about 10 min and the quiz's share of 6 min come to about 16 min");
+  // #10: on the share alone it says what the quiz has room for, not to cut the lesson on a guess.
+  expect(dayBudgetWarning({...day, lesson: {minutes: 10, calibrated: true}, quiz: null})).toBe(
+    "for this learner, the lesson about 10 min and the quiz's share of 6 min come to about 16 min, over this subject's 15 min/day. Keep the quiz to about 5 min (15 − 10) or cut an idea; the quiz submit checks the day again with the quiz's own estimate.",
+  );
   expect(dayBudgetWarning({...day, lesson: {minutes: 9, calibrated: true}, quiz: null})).toBeNull();
   // A quiz with no lesson that day.
   expect(dayBudgetWarning({...day, lesson: null, quiz: {minutes: 16, calibrated: true}})).toContain('no lesson and the quiz about 16 min come to about 16 min');

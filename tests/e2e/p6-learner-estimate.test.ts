@@ -65,7 +65,10 @@ test('three slow lessons calibrate the estimate, and the day over budget is warn
   expect(lesson.json.learner_estimate).toEqual({minutes, ratio, n: 3, calibrated: true});
   expect(minutes).toBeGreaterThan(generic);
   // 15 min/day: the lesson's share is 9, the quiz's 6. No quiz yet, so its share stands in.
-  expect(lesson.json.warnings).toContain(`for this learner, the lesson about ${minutes} min and the quiz's share of 6 min come to about ${minutes + 6} min, over this subject's 15 min/day. Cut an idea rather than compress the sentences.`);
+  // #10: on the share alone it says what the quiz has room for, not to cut the lesson on a guess.
+  expect(lesson.json.warnings).toContain(
+    `for this learner, the lesson about ${minutes} min and the quiz's share of 6 min come to about ${minutes + 6} min, over this subject's 15 min/day. Keep the quiz to about ${15 - minutes} min (15 − ${minutes}) or cut an idea; the quiz submit checks the day again with the quiz's own estimate.`,
+  );
   // The human output says it too.
   const id = lesson.json.lesson.id as string;
   const revised = await lc.cli(['lesson', 'revise', id, '--file', lc.file('lesson.json', lessonFor(3))], TUTOR);
