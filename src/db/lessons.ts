@@ -15,7 +15,8 @@ import {blockFigureWarnings, figureAssets, lessonFigureWarnings, questionFigureA
 import {LESSON_RATINGS, SKIP_REASONS} from '../core/feedbackKinds.ts';
 import {lessonReadiness, type Readiness} from '../core/schedule.ts';
 import {armEstimates, Invalid, readBlock, readLesson, type LessonInput, type SubjectFacts} from '../core/submission.ts';
-import {dayBudgetWarning, learnerLessonEstimate, type Calibration, type LessonLearnerEstimate} from '../core/estimate.ts';
+import {dayBudget, dayBudgetWarning, learnerLessonEstimate, learnerQuizEstimate, type DayBudget, type DayBudgetInput, type LessonLearnerEstimate} from '../core/estimate.ts';
+import {SECONDS_PER_QUESTION} from '../blocks/question.ts';
 import {calibrationOf, dayQuizEstimate} from './estimate.ts';
 import {armOf, drawArm, ensureExperiment, setArm} from './experiments.ts';
 import {Node} from '../core/validate.ts';
@@ -155,10 +156,9 @@ function readLessonOrThrow(value: unknown, facts: SubjectFacts, raw?: string): L
  * day's quiz run past the budget at this learner's pace (#6), or a picture won't read at
  * phone width (M17).
  */
-function lessonWarnings(ctx: Ctx, input: LessonInput, subject: Subject, learner: {day: string; calibration: Calibration; estimate: LessonLearnerEstimate}): string[] {
+function lessonWarnings(ctx: Ctx, input: LessonInput, subject: Subject, day: DayBudgetInput): string[] {
   const svg = svgWarnings(ctx, [...figureAssets(input.blocks), ...questionFigureAssets(input.questions)]);
-  const quiz = dayQuizEstimate(ctx, subject.id, learner.day, learner.calibration);
-  const overDay = dayBudgetWarning({minutes_per_day: subject.minutes_per_day, lesson: learner.estimate, quiz});
+  const overDay = dayBudgetWarning(day);
   return [
     ...budgetWarnings(input, subject),
     ...(overDay === null ? [] : [overDay]),
@@ -167,10 +167,22 @@ function lessonWarnings(ctx: Ctx, input: LessonInput, subject: Subject, learner:
   ];
 }
 
-/** The lesson's blocks at this learner's pace in its subject, and what the warnings need to judge the day (#6). */
-function learnerOf(ctx: Ctx, subject: Subject, input: LessonInput, day: string) {
+/**
+ * The lesson's blocks at this learner's pace in its subject (#6), and the day it makes with
+ * the day's quiz: the written one, or else `quizItems` questions at this learner's pace (#10).
+ */
+function learnerOf(ctx: Ctx, subject: Subject, input: LessonInput, day: string, quizItems: number | undefined) {
   const calibration = calibrationOf(ctx, subject.id);
-  return {day, calibration, estimate: learnerLessonEstimate(input.estimate_seconds, calibration)};
+  const estimate = learnerLessonEstimate(input.estimate_seconds, calibration);
+  const planned = quizItems === undefined ? null : {questions: quizItems, ...learnerQuizEstimate({questions: quizItems, generic_seconds: quizItems * SECONDS_PER_QUESTION}, calibration)};
+  const dayInput: DayBudgetInput = {minutes_per_day: subject.minutes_per_day, lesson: estimate, quiz: dayQuizEstimate(ctx, subject.id, day, calibration), planned_quiz: planned};
+  return {estimate, dayInput, day_budget: dayBudget(dayInput)};
+}
+
+/** A planned quiz's question count (#10): a positive whole number, or not given. */
+function quizItemsOf(value: number | undefined): number | undefined {
+  if (value !== undefined && (!Number.isInteger(value) || value < 1)) throw usageError('--quiz-items must be a whole number of questions, 1 or more');
+  return value;
 }
 
 function budgetWarnings(input: LessonInput, subject: Subject): string[] {
@@ -258,6 +270,8 @@ export interface SubmitResult {
   arm_seconds: ArmSeconds | null;
   /** `estimate_minutes` at this learner's pace in the subject (#6); null when the day was already there. */
   learner_estimate: LessonLearnerEstimate | null;
+  /** The day's lesson and quiz at this learner's pace against its budget (#10); null when the day was already there. */
+  day_budget: DayBudget | null;
   warnings: string[];
 }
 
@@ -270,13 +284,14 @@ function questionIdsOf(ctx: Ctx, lessonId: string): Record<string, string> {
 }
 
 /** `diagrams`: the mermaid check's verdicts for the submission (`src/server/diagrams.ts`); a diagram without one is refused. */
-export function submitLesson(ctx: Ctx, subject: Subject, input: {day: string | undefined; run: string | undefined; lesson: unknown; raw?: string; diagrams?: ReadonlyMap<string, string | null>}): SubmitResult {
+export function submitLesson(ctx: Ctx, subject: Subject, input: {day: string | undefined; run: string | undefined; lesson: unknown; quiz_items?: number; raw?: string; diagrams?: ReadonlyMap<string, string | null>}): SubmitResult {
+  const quizItems = quizItemsOf(input.quiz_items);
   const runId = runFor(ctx, input.run);
   const day = input.day ?? ctx.today();
   if (!isDay(day)) throw usageError(`--day must be a date like 2026-09-12, not "${day}"`);
   const existing = lessonForDay(ctx, subject.id, day);
   if (existing !== undefined) {
-    return {lesson: existing, existing: true, question_ids: questionIdsOf(ctx, existing.id), estimate_minutes: existing.estimated_minutes, arm_seconds: null, learner_estimate: null, warnings: []};
+    return {lesson: existing, existing: true, question_ids: questionIdsOf(ctx, existing.id), estimate_minutes: existing.estimated_minutes, arm_seconds: null, learner_estimate: null, day_budget: null, warnings: []};
   }
   const today = ctx.today();
   if (day !== today) throw failed(`lessons are written for today (${today}), not ${day}`, {today});
@@ -308,7 +323,7 @@ export function submitLesson(ctx: Ctx, subject: Subject, input: {day: string | u
   const questionIds = insertContent(ctx, {id, subject_id: subject.id}, lessonInput, runId, new Map());
   assignExperiment(ctx, {id, subject_id: subject.id, experiment: null}, lessonInput);
   ctx.event('lesson', id, {kind: 'added', subject_id: subject.id, day, title: lessonInput.title});
-  const learner = learnerOf(ctx, subject, lessonInput, day);
+  const learner = learnerOf(ctx, subject, lessonInput, day, quizItems);
   return {
     lesson: getLesson(ctx, id)!,
     existing: false,
@@ -316,7 +331,8 @@ export function submitLesson(ctx: Ctx, subject: Subject, input: {day: string | u
     estimate_minutes: Math.round(lessonInput.estimate_seconds / 60),
     arm_seconds: armSeconds(lessonInput),
     learner_estimate: learner.estimate,
-    warnings: lessonWarnings(ctx, lessonInput, subject, learner),
+    day_budget: learner.day_budget,
+    warnings: lessonWarnings(ctx, lessonInput, subject, learner.dayInput),
   };
 }
 
@@ -338,7 +354,8 @@ function playbookVersion(ctx: Ctx): number | null {
   return (ctx.db.query("SELECT MAX(version) AS v FROM note_versions WHERE scope = 'playbook'").get() as {v: number | null}).v;
 }
 
-export function reviseLesson(ctx: Ctx, lesson: Lesson, input: {lesson: unknown; raw?: string; diagrams?: ReadonlyMap<string, string | null>}): SubmitResult {
+export function reviseLesson(ctx: Ctx, lesson: Lesson, input: {lesson: unknown; quiz_items?: number; raw?: string; diagrams?: ReadonlyMap<string, string | null>}): SubmitResult {
+  const quizItems = quizItemsOf(input.quiz_items);
   if (lesson.state !== 'ready') throw failed(`only a lesson that hasn't been opened can be revised; this one is ${lesson.state}. Fix single blocks with "lectio block fix".`);
   const subject = getSubject(ctx, lesson.subject_id)!;
   const lessonInput = readLessonOrThrow(input.lesson, subjectFacts(ctx, subject.id, input.diagrams), input.raw);
@@ -354,7 +371,7 @@ export function reviseLesson(ctx: Ctx, lesson: Lesson, input: {lesson: unknown; 
   const questionIds = insertContent(ctx, lesson, lessonInput, lesson.run_id, keep);
   assignExperiment(ctx, lesson, lessonInput);
   ctx.event('lesson', lesson.id, {kind: 'revised', version: lesson.version + 1, before});
-  const learner = learnerOf(ctx, subject, lessonInput, lesson.day);
+  const learner = learnerOf(ctx, subject, lessonInput, lesson.day, quizItems);
   return {
     lesson: getLesson(ctx, lesson.id)!,
     existing: false,
@@ -362,7 +379,8 @@ export function reviseLesson(ctx: Ctx, lesson: Lesson, input: {lesson: unknown; 
     estimate_minutes: Math.round(lessonInput.estimate_seconds / 60),
     arm_seconds: armSeconds(lessonInput),
     learner_estimate: learner.estimate,
-    warnings: lessonWarnings(ctx, lessonInput, subject, learner),
+    day_budget: learner.day_budget,
+    warnings: lessonWarnings(ctx, lessonInput, subject, learner.dayInput),
   };
 }
 

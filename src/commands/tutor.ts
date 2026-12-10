@@ -55,6 +55,13 @@ const learnerTime = (body: Record<string, unknown>) => {
   return [`  for this learner: about ${e.minutes} min (${basis})`];
 };
 
+/** The day's lesson and quiz at this learner's pace against the budget (#10), on one line. */
+const dayTotal = (body: Record<string, unknown>) => {
+  const d = body['day_budget'] as {minutes_per_day: number; lesson_minutes: number; quiz_minutes: number; quiz_from: string; total_minutes: number} | null | undefined;
+  if (d == null) return [];
+  return [`  day: lesson ${d.lesson_minutes} + quiz ${d.quiz_minutes}${d.quiz_from === 'written' ? '' : ` (${d.quiz_from})`} = ${d.total_minutes} of ${d.minutes_per_day} min`];
+};
+
 export const tutorCommands: CommandDef[] = [
   {
     name: 'due',
@@ -172,17 +179,17 @@ export const tutorCommands: CommandDef[] = [
     name: 'lesson submit',
     audience: 'tutor',
     summary: "write today's lesson for a subject (refused unless the subject is ready; idempotent by day)",
-    usage: 'lectio lesson submit <subject> --day <date> --run <run> --file lesson.json | --stdin',
-    values: ['day', 'run', 'file'],
+    usage: 'lectio lesson submit <subject> --day <date> --run <run> [--quiz-items <n>] --file lesson.json | --stdin',
+    values: ['day', 'run', 'file', 'quiz-items'],
     booleans: ['stdin'],
     build: async (args, io) => ({
       method: 'POST',
       path: `/api/subjects/${enc(need(args.positional.join(' '), 'lectio lesson submit <subject> --day <date> --run <run> --file lesson.json'))}/lessons`,
-      body: {day: flagValue(args, 'day'), run: flagValue(args, 'run'), lesson: await jsonInput(args, io, 'lesson')},
+      body: {day: flagValue(args, 'day'), run: flagValue(args, 'run'), quiz_items: flagValue(args, 'quiz-items'), lesson: await jsonInput(args, io, 'lesson')},
     }),
     human: body => {
       const lesson = body['lesson'] as Lesson;
-      return [`${body['existing'] === true ? 'already written' : 'submitted'}: ${lesson.title} (${lesson.id}, ${lesson.day})`, ...armTimes(body), ...learnerTime(body), ...warnings(body)];
+      return [`${body['existing'] === true ? 'already written' : 'submitted'}: ${lesson.title} (${lesson.id}, ${lesson.day})`, ...armTimes(body), ...learnerTime(body), ...dayTotal(body), ...warnings(body)];
     },
   },
   {
@@ -209,11 +216,11 @@ export const tutorCommands: CommandDef[] = [
     name: 'lesson revise',
     audience: 'tutor',
     summary: "replace a lesson's content while it hasn't been opened",
-    usage: 'lectio lesson revise <lesson> --file lesson.json | --stdin',
-    values: ['file'],
+    usage: 'lectio lesson revise <lesson> [--quiz-items <n>] --file lesson.json | --stdin',
+    values: ['file', 'quiz-items'],
     booleans: ['stdin'],
-    build: async (args, io) => ({method: 'PUT', path: `/api/lessons/${enc(need(args.positional[0], 'lectio lesson revise <lesson> --file lesson.json'))}`, body: {lesson: await jsonInput(args, io, 'lesson')}}),
-    human: body => [`revised: ${(body['lesson'] as Lesson).title} (v${(body['lesson'] as Lesson).version})`, ...armTimes(body), ...learnerTime(body), ...warnings(body)],
+    build: async (args, io) => ({method: 'PUT', path: `/api/lessons/${enc(need(args.positional[0], 'lectio lesson revise <lesson> --file lesson.json'))}`, body: {quiz_items: flagValue(args, 'quiz-items'), lesson: await jsonInput(args, io, 'lesson')}}),
+    human: body => [`revised: ${(body['lesson'] as Lesson).title} (v${(body['lesson'] as Lesson).version})`, ...armTimes(body), ...learnerTime(body), ...dayTotal(body), ...warnings(body)],
   },
   {
     name: 'lesson show',
@@ -265,6 +272,7 @@ export const tutorCommands: CommandDef[] = [
         `${body['existing'] === true ? 'already written' : 'submitted'}: ${quiz.kind} quiz ${quiz.id} (${(body['question_ids'] as string[]).length} questions)`,
         ...(superseded.length > 0 ? [`  superseded ${superseded.join(', ')}`] : []),
         ...learnerTime(body),
+        ...dayTotal(body),
         ...warnings(body),
       ];
     },
@@ -277,7 +285,7 @@ export const tutorCommands: CommandDef[] = [
     values: ['file'],
     booleans: ['stdin'],
     build: async (args, io) => ({method: 'PUT', path: `/api/quizzes/${enc(need(args.positional[0], 'lectio quiz revise <quiz> --file quiz.json'))}`, body: {quiz: await jsonInput(args, io, 'quiz')}}),
-    human: body => [`revised: ${(body['quiz'] as Quiz).kind} quiz ${(body['quiz'] as Quiz).id} (${(body['question_ids'] as string[]).length} questions)`, ...learnerTime(body), ...warnings(body)],
+    human: body => [`revised: ${(body['quiz'] as Quiz).kind} quiz ${(body['quiz'] as Quiz).id} (${(body['question_ids'] as string[]).length} questions)`, ...learnerTime(body), ...dayTotal(body), ...warnings(body)],
   },
   {
     name: 'quiz show',

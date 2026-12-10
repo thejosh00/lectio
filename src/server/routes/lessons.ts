@@ -64,7 +64,7 @@ export const lessonRoutes: Route[] = [
       const diagrams = await diagramVerdicts(req.body['lesson']);
       return ctx.write(() => {
         if (req.body['lesson'] === undefined) throw usageError('send the lesson JSON: --file lesson.json or --stdin');
-        const result = submitLesson(ctx, resolveSubject(ctx, req.params['ref']), {day: str(req.body, 'day'), run: str(req.body, 'run'), lesson: req.body['lesson'], diagrams});
+        const result = submitLesson(ctx, resolveSubject(ctx, req.params['ref']), {day: str(req.body, 'day'), run: str(req.body, 'run'), lesson: req.body['lesson'], quiz_items: int(req.body, 'quiz_items', 1), diagrams});
         return {...result};
       });
     },
@@ -78,7 +78,7 @@ export const lessonRoutes: Route[] = [
       const diagrams = await diagramVerdicts(req.body['lesson']);
       return ctx.write(() => {
         if (req.body['lesson'] === undefined) throw usageError('send the lesson JSON: --file lesson.json or --stdin');
-        return {...reviseLesson(ctx, resolveLesson(ctx, req.params['ref']), {lesson: req.body['lesson'], diagrams})};
+        return {...reviseLesson(ctx, resolveLesson(ctx, req.params['ref']), {lesson: req.body['lesson'], quiz_items: int(req.body, 'quiz_items', 1), diagrams})};
       });
     },
   },

@@ -14,7 +14,7 @@ import {isQuizKind, type ItemRole, type Lesson, type Question, type Quiz, type Q
 import {questionSeconds} from '../blocks/question.ts';
 import {questionFigureAssets, questionFigureWarnings} from '../core/figureLint.ts';
 import {leansOn} from '../core/standaloneLint.ts';
-import {dayBudgetWarning, learnerQuizEstimate, type QuizLearnerEstimate} from '../core/estimate.ts';
+import {dayBudget, dayBudgetWarning, learnerQuizEstimate, type DayBudget, type QuizLearnerEstimate} from '../core/estimate.ts';
 import {calibrationOf, dayLessonEstimate, quizSeconds} from './estimate.ts';
 import {assetLabels, svgWarnings} from './assets.ts';
 import {attemptFromRow, outcomeOf, type AttemptRow, type Outcome} from './attemptRows.ts';
@@ -193,6 +193,8 @@ export interface QuizSubmitResult {
   estimate_minutes: number;
   /** At this learner's pace in the subject (#6); null when the day was already there. */
   learner_estimate: QuizLearnerEstimate | null;
+  /** The day's real total: its lesson and this quiz at this learner's pace, against the budget (#10); null when the day was already there. */
+  day_budget: DayBudget | null;
   warnings: string[];
 }
 
@@ -297,7 +299,8 @@ function writtenQuiz(ctx: Ctx, subject: Subject, quizId: string, day: string, ki
   const timing = quizSeconds(ctx, quizId);
   const calibration = calibrationOf(ctx, subject.id);
   const learner = learnerQuizEstimate(timing, calibration);
-  const overDay = dayBudgetWarning({minutes_per_day: subject.minutes_per_day, lesson: dayLessonEstimate(ctx, subject.id, day, calibration), quiz: learner});
+  const dayInput = {minutes_per_day: subject.minutes_per_day, lesson: dayLessonEstimate(ctx, subject.id, day, calibration), quiz: learner};
+  const overDay = dayBudgetWarning(dayInput);
   return {
     quiz: getQuiz(ctx, quizId)!,
     existing: false,
@@ -305,6 +308,7 @@ function writtenQuiz(ctx: Ctx, subject: Subject, quizId: string, day: string, ki
     superseded,
     estimate_minutes: genericMinutes(timing.generic_seconds),
     learner_estimate: learner,
+    day_budget: dayBudget(dayInput),
     warnings: [...predictionWarnings(items, kind, numberSetting(ctx.db, 'target_accuracy')), ...(overDay === null ? [] : [overDay]), ...figureWarningsOf(ctx, items), ...extraWarnings],
   };
 }
@@ -318,7 +322,7 @@ export function submitQuiz(ctx: Ctx, subject: Subject, input: {day: string | und
   if (!isDay(day)) throw usageError(`--day must be a date like 2026-09-12, not "${day}"`);
   const existing = ctx.db.query("SELECT * FROM quizzes WHERE subject_id = ? AND day = ? AND kind IN ('daily', 'placement')").get(subject.id, day) as Quiz | null;
   if (existing !== null) {
-    return {quiz: existing, existing: true, question_ids: quizItems(ctx, existing.id).map(i => i.question_id), superseded: [], estimate_minutes: genericMinutes(quizSeconds(ctx, existing.id).generic_seconds), learner_estimate: null, warnings: []};
+    return {quiz: existing, existing: true, question_ids: quizItems(ctx, existing.id).map(i => i.question_id), superseded: [], estimate_minutes: genericMinutes(quizSeconds(ctx, existing.id).generic_seconds), learner_estimate: null, day_budget: null, warnings: []};
   }
   const today = ctx.today();
   if (day !== today) throw failed(`quizzes are written for today (${today}), not ${day}`, {today});
