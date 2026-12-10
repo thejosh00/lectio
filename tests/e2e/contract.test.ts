@@ -95,7 +95,7 @@ function fill(text: string, values: Record<string, string>): string {
 }
 
 /** What the examples' responses said that the test checks afterwards. */
-const submitted: {arm_seconds?: unknown; asset_labels?: unknown; learner_estimate?: unknown; quiz_learner_estimate?: unknown; revised_quiz?: string} = {};
+const submitted: {arm_seconds?: unknown; asset_labels?: unknown; learner_estimate?: unknown; quiz_learner_estimate?: unknown; day_budget?: unknown; quiz_day_budget?: unknown; revised_quiz?: string} = {};
 
 async function runExamples(instance: Instance, examples: Example[], values: Record<string, string>): Promise<void> {
   for (const example of examples) {
@@ -121,11 +121,13 @@ async function runExamples(instance: Instance, examples: Example[], values: Reco
       values['<new-lesson>'] = result.json.lesson.id;
       submitted.arm_seconds = result.json.arm_seconds;
       submitted.learner_estimate = result.json.learner_estimate;
+      submitted.day_budget = result.json.day_budget;
     }
     if (argv[1] === 'quiz' && argv[2] === 'submit' && argv[3] === values['<subject>']) {
       values['<new-quiz>'] = result.json.quiz.id;
       values['<new-quiz-question>'] = result.json.question_ids[0];
       submitted.quiz_learner_estimate = result.json.learner_estimate;
+      submitted.quiz_day_budget = result.json.day_budget;
     }
     if (argv[1] === 'quiz' && argv[2] === 'revise') submitted.revised_quiz = result.json.quiz.id;
     if (argv[1] === 'asset' && argv[2] === 'put') submitted.asset_labels = result.json.asset.labels;
@@ -170,6 +172,11 @@ test('every example in the contract runs as documented', async () => {
   // Submits give the estimate at this learner's pace (#6): no timed lesson and three answers are too few, so generic.
   expect(submitted.learner_estimate).toMatchObject({ratio: 1, n: 0, calibrated: false});
   expect(submitted.quiz_learner_estimate).toMatchObject({seconds_per_question: 45, n: 3, calibrated: false});
+  // #10: the lesson submit's --quiz-items 3 stands in for the quiz (3 × 45 s); the quiz submit gives the day's real total.
+  expect(submitted.day_budget).toMatchObject({lesson_minutes: expect.any(Number), quiz_minutes: 2, quiz_from: 'planned', over: false, calibrated: false});
+  const quizDay = submitted.quiz_day_budget as {lesson_minutes: number; quiz_minutes: number; total_minutes: number};
+  expect(quizDay).toMatchObject({quiz_from: 'written', over: false, calibrated: false, quiz_minutes: (submitted.quiz_learner_estimate as {minutes: number}).minutes});
+  expect(quizDay.total_minutes).toBe(quizDay.lesson_minutes + quizDay.quiz_minutes);
   // The revise example corrected today's quiz before it was opened (#7): what it kept, and its new rationale.
   const revisedQuiz = (await lc.j(['quiz', 'show', submitted.revised_quiz!])).json.quiz;
   expect(revisedQuiz.rationale).toContain('not wrong');

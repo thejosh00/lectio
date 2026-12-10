@@ -1,5 +1,5 @@
 import {expect, test} from 'bun:test';
-import {ANSWER_SECONDS_MAX, calibrate, dayBudgetWarning, learnerLessonEstimate, learnerQuizEstimate} from '../../src/core/estimate.ts';
+import {ANSWER_SECONDS_MAX, calibrate, dayBudget, dayBudgetWarning, learnerLessonEstimate, learnerQuizEstimate} from '../../src/core/estimate.ts';
 
 const lesson = (estimate_seconds: number, active_seconds: number) => ({estimate_seconds, active_seconds});
 const none = {answer_seconds: [], generic_seconds_per_question: 45};
@@ -59,4 +59,35 @@ test('the day budget warning: only when calibrated, and naming both numbers', ()
   expect(dayBudgetWarning({...day, lesson: {minutes: 9, calibrated: true}, quiz: null})).toBeNull();
   // A quiz with no lesson that day.
   expect(dayBudgetWarning({...day, lesson: null, quiz: {minutes: 16, calibrated: true}})).toContain('no lesson and the quiz about 16 min come to about 16 min');
+});
+
+test('dayBudget: the written quiz, else the planned one, else the share (#10)', () => {
+  const day = {minutes_per_day: 25};
+  const lesson = {minutes: 16, calibrated: true};
+  // The CV case: no quiz yet, its share (25 − 15 = 10) stands in, and the day is over on that guess.
+  expect(dayBudget({...day, lesson, quiz: null})).toEqual({minutes_per_day: 25, lesson_minutes: 16, quiz_minutes: 10, quiz_from: 'share', total_minutes: 26, over: true, calibrated: true});
+  expect(dayBudgetWarning({...day, lesson, quiz: null})).toBe(
+    "for this learner, the lesson about 16 min and the quiz's share of 10 min come to about 26 min, over this subject's 25 min/day. Keep the quiz to about 9 min (25 − 16) or cut an idea; the quiz submit checks the day again with the quiz's own estimate.",
+  );
+  // Planned at 8 min: it fits.
+  const planned = {questions: 4, minutes: 8, calibrated: true};
+  expect(dayBudget({...day, lesson, quiz: null, planned_quiz: planned})).toEqual({minutes_per_day: 25, lesson_minutes: 16, quiz_minutes: 8, quiz_from: 'planned', total_minutes: 24, over: false, calibrated: true});
+  expect(dayBudgetWarning({...day, lesson, quiz: null, planned_quiz: planned})).toBeNull();
+  // Planned long: the warning names the plan.
+  expect(dayBudgetWarning({...day, lesson, quiz: null, planned_quiz: {questions: 6, minutes: 12, calibrated: true}})).toBe(
+    "for this learner, the lesson about 16 min and the quiz you plan (6 questions, about 12 min) come to about 28 min, over this subject's 25 min/day. Cut an idea rather than compress the sentences.",
+  );
+  // A written quiz wins over a plan.
+  expect(dayBudget({...day, lesson, quiz: {minutes: 12, calibrated: true}, planned_quiz: planned})).toMatchObject({quiz_minutes: 12, quiz_from: 'written', total_minutes: 28, over: true});
+  expect(dayBudgetWarning({...day, lesson, quiz: {minutes: 12, calibrated: true}, planned_quiz: planned})).toContain('the quiz about 12 min come to about 28 min');
+  // Uncalibrated: the totals are given, but never over.
+  expect(dayBudget({...day, lesson: {minutes: 30, calibrated: false}, quiz: {minutes: 10, calibrated: false}})).toMatchObject({total_minutes: 40, over: false, calibrated: false});
+  // A calibrated planned quiz calibrates the day.
+  expect(dayBudget({...day, lesson: {minutes: 20, calibrated: false}, quiz: null, planned_quiz: {questions: 5, minutes: 10, calibrated: true}})).toMatchObject({over: true, calibrated: true});
+  // The lesson alone fills the day: no room to keep the quiz to, so cut an idea.
+  expect(dayBudgetWarning({...day, lesson: {minutes: 25, calibrated: true}, quiz: null})).toBe(
+    "for this learner, the lesson about 25 min and the quiz's share of 10 min come to about 35 min, over this subject's 25 min/day. Cut an idea rather than compress the sentences.",
+  );
+  // No lesson that day.
+  expect(dayBudget({...day, lesson: null, quiz: {minutes: 5, calibrated: true}})).toMatchObject({lesson_minutes: 0, quiz_minutes: 5, total_minutes: 5, over: false});
 });
