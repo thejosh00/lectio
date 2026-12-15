@@ -20,17 +20,20 @@ import {callApi, CLIENT_FILE, clientConfig, tokenFileWarnings, Unreachable, writ
 import {dataDirFrom, DEFAULT_PORT} from './config.ts';
 import {COMMANDS, matchCommand} from './commands/index.ts';
 import {CommandUsage, type Audience, type CommandDef, type CommandIO} from './commands/types.ts';
-import {createToken} from './db/auth.ts';
+import {callerForToken, createToken, listTokens, revokeTokens} from './db/auth.ts';
 import {BACKUP_DIR, isLabel, labelledBackup, restoreBackup} from './db/backup.ts';
 import {DB_FILE, openDatabase} from './db/database.ts';
 import {dbFiles, secureDataDir} from './db/fileModes.ts';
 import {getSetting} from './db/settings.ts';
 import {VERSION} from './version.ts';
 
+/** What an agent gets for `token revoke`, as the spec (R47) has it. */
+const EXIT_REFUSED = 3;
+
 const LOCAL_COMMANDS: Array<[string, string]> = [
   ['serve', 'start the server and the web app  [--host H] [--port N] [--dev]'],
   ['service', 'keep the server running in the background (macOS): install|start|stop|restart|status|logs|uninstall'],
-  ['token', 'issue a token for an actor: lectio token you | agent:tutor | agent:builder | agent:examiner'],
+  ['token', 'issue a token: lectio token you | agent:tutor | agent:builder | agent:examiner; lectio token list | revoke <actor>'],
   ['login', 'remember the server and a token: lectio login --url … --token … [--default]'],
   ['backup', 'copy the database now: lectio backup [--label …] | lectio backup restore <file> (server stopped)'],
   ['tools', 'what the tutor can make here: the tools on this machine, and which media types they unlock'],
@@ -287,15 +290,42 @@ async function runCommand(options: RunOptions): Promise<number> {
   }
 
   if (name === 'token') {
-    const actor = rest[0];
-    if (actor === undefined || globals.help) {
-      out('usage: lectio token <actor>    e.g. lectio token you, lectio token agent:tutor, lectio token agent:builder');
-      return actor === undefined && !globals.help ? EXIT_USAGE : EXIT_OK;
+    const [first, second] = rest;
+    const tokenUsage = [
+      'usage: lectio token <actor>          issue one, e.g. lectio token you, lectio token agent:tutor, lectio token agent:builder',
+      '       lectio token list             who holds a token and since when (never the tokens)',
+      '       lectio token revoke <actor>   stop that actor\'s tokens working; for "you", also every browser session',
+    ].join('\n');
+    if (first === undefined || globals.help) {
+      out(tokenUsage);
+      return first === undefined && !globals.help ? EXIT_USAGE : EXIT_OK;
     }
     const db = openDatabase(join(dataDir, DB_FILE));
     try {
-      const token = createToken(db, actor, now());
-      if (json) emitJson({ok: true, actor, token});
+      if (first === 'list') {
+        const tokens = listTokens(db);
+        if (json) emitJson({ok: true, tokens});
+        else if (tokens.length === 0) out('no tokens yet: lectio token you');
+        else for (const token of tokens) out(`${token.actor.padEnd(24)}  ${token.created}`);
+        return EXIT_OK;
+      }
+      if (first === 'revoke') {
+        if (second === undefined) return fail(`which actor?\n${tokenUsage}`, EXIT_USAGE);
+        // Revoking is yours. An agent's shell carries its own token (LECTIO_TOKEN or its
+        // client.json); if that token is an agent's, refuse — it can still read the file,
+        // but the command an agent is told to run says no.
+        const configured = clientConfig(env, dataDir, globals.as).token;
+        const caller = configured === undefined ? undefined : callerForToken(db, configured);
+        if (caller !== undefined && caller.actor !== 'you') {
+          return fail(`only you can revoke tokens; ${caller.actor} cannot`, EXIT_REFUSED);
+        }
+        const removed = revokeTokens(db, second);
+        if (json) emitJson({ok: true, actor: second, revoked: removed.tokens, sessions_ended: removed.sessions});
+        else out(`revoked ${removed.tokens} token${removed.tokens === 1 ? '' : 's'} for ${second}${second === 'you' ? `; ended ${removed.sessions} browser session${removed.sessions === 1 ? '' : 's'}` : ''}`);
+        return EXIT_OK;
+      }
+      const token = createToken(db, first, now());
+      if (json) emitJson({ok: true, actor: first, token});
       else out(token);
       return EXIT_OK;
     } catch (error) {

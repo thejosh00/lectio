@@ -145,6 +145,18 @@ lectio token agent:tutor
 lectio login --url http://127.0.0.1:7780 --token <it> --default     # writes $LECTIO_DIR/client.json
 ```
 
+If a token leaks, revoke it. Tokens never expire on their own; revoking works by actor and
+takes effect on the next request, and an open live-update stream closes within 30 seconds:
+
+```bash
+lectio token list                     # who holds a token and since when (never the tokens)
+lectio token revoke agent:tutor       # then issue a new one and log the tutor in again
+lectio token revoke you               # also signs every browser out
+```
+
+Only you can revoke: run from a shell whose token is an agent's, it exits `3`. Browser sessions
+last 30 days, then you sign in again with a `you` token.
+
 Try a run by hand first: in `claude`, ask it to "run the lectio tutor". Then look at the Tutor page.
 
 ## Running it under otto
