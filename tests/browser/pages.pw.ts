@@ -1,20 +1,7 @@
 /** Every page, in both themes, at every size: nothing cut off, nothing inaccessible, nothing complaining. */
 import type {Page} from '@playwright/test';
+import {PAGES} from './pages.ts';
 import {expect, pageHolds, test} from './support.ts';
-
-const PAGES: Array<[string, (seeded: {subject: string; lesson: string; quiz: string}) => string]> = [
-  ['today', () => '#/'],
-  ['subjects', () => '#/subjects'],
-  ['new-subject', () => '#/subjects/new'],
-  ['subject', s => `#/subject/${s.subject}`],
-  ['progress', () => '#/progress'],
-  ['library', () => '#/library'],
-  ['tutor', () => '#/tutor'],
-  ['improvements', () => '#/improvements'],
-  ['lesson', s => `#/lesson/${s.lesson}`],
-  // A quiz's questions get the same checks, one by one, in flows.pw.ts.
-  ['quiz-not-yet', s => `#/quiz/${s.quiz}`],
-];
 
 for (const colorScheme of ['dark', 'light'] as const) {
   test.describe(colorScheme, () => {
