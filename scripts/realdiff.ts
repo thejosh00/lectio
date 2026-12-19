@@ -12,7 +12,7 @@
  * can't be compared (it lacks what a side needs).
  *
  * Every side runs under scripts/realdiff.sb; pages are compared by lib/realdiff-pages.ts.
- * TODO (later M1 sessions): `realdiff:history`.
+ * `realdiff:history` (scripts/realdiff-history.ts) runs it per landed commit.
  */
 import {Database} from 'bun:sqlite';
 import {createHash} from 'node:crypto';

@@ -6,6 +6,7 @@ import {afterAll, beforeAll, expect, test} from 'bun:test';
 import {cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
+import {history} from '../../scripts/realdiff-history.ts';
 import {realdiff} from '../../scripts/realdiff.ts';
 import {seeds} from '../browser/seeds.ts';
 import {RUST_CONCEPTS, ownershipLesson, startRun, submitLesson} from '../helpers/fixtures.ts';
@@ -199,4 +200,46 @@ test('pages: base against itself is identical; a head with one new label and a r
   // The library lists /api/lessons, so the reversed order shows there too, and rightly.
   expect(reported).toEqual(['GET /api/lessons', '#/', '#/library']);
   expect(readdirSync(join(out, 'detail', 'pages')).sort()).toEqual(['_.after.png', '_.before.png', '_.diff.png', '_library.after.png', '_library.before.png', '_library.diff.png']);
+}, 300_000);
+
+test('realdiff:history: one counts line per commit landed since the date, each against its parent; worktrees cleaned up', async () => {
+  // A small repo of this checkout's src: an old commit (before the date), a README-only one, and one that reverses /api/lessons.
+  const repo = join(scratch, 'history-repo');
+  mkdirSync(repo);
+  cpSync(join(ROOT, 'src'), join(repo, 'src'), {recursive: true});
+  for (const f of ['package.json', 'tsconfig.json']) if (existsSync(join(ROOT, f))) cpSync(join(ROOT, f), join(repo, f));
+  symlinkSync(join(ROOT, 'node_modules'), join(repo, 'node_modules'));
+  writeFileSync(join(repo, '.gitignore'), 'node_modules\n');
+  const git = (args: string[], date?: string) => {
+    const env = {...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid'};
+    const run = Bun.spawnSync(['git', '-C', repo, ...args], {env: date === undefined ? env : {...env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date}});
+    if (run.exitCode !== 0) throw new Error(run.stderr.toString());
+    return run.stdout.toString();
+  };
+  git(['init', '--quiet', '--initial-branch=main']);
+  git(['add', '.']);
+  git(['commit', '--quiet', '-m', 'old: before the date'], '2026-12-01T12:00:00Z');
+  writeFileSync(join(repo, 'README.md'), 'words only\n');
+  git(['add', 'README.md']);
+  git(['commit', '--quiet', '-m', 'readme only'], '2026-12-10T12:00:00Z');
+  const lessons = join(repo, 'src/server/routes/lessons.ts');
+  writeFileSync(lessons, readFileSync(lessons, 'utf8').replace(/return \{lessons: listLessons\(([^;]*)\)\};/, 'return {lessons: listLessons($1).reverse()};'));
+  git(['commit', '--quiet', '-am', 'reverse the lessons'], '2026-12-12T12:00:00Z');
+  const [readme, reverse] = git(['log', '--reverse', '--format=%h', 'HEAD~2..HEAD']).trim().split('\n');
+
+  const out = join(scratch, 'out-history');
+  const result = await history(repo, '2026-12-05', out, dataDir, {pages: false});
+  console.log(result.table);
+  expect(result.code).toBe(0);
+  expect(result.table).toBe(readFileSync(join(out, 'history.txt'), 'utf8'));
+  expect(result.table.split('\n')).toEqual([
+    'lectio realdiff:history · since 2026-12-05 · 2 commits',
+    `${readme}  readme only`,
+    expect.stringMatching(/^    reads 0 differ · pages - differ · schema (\d+) → \1 ok · exit 0$/),
+    `${reverse}  reverse the lessons`,
+    expect.stringMatching(/^    reads 1 differ · pages - differ · schema (\d+) → \1 ok · exit 1$/),
+    '',
+  ]);
+  expect(readFileSync(join(out, reverse!, 'summary.txt'), 'utf8')).toMatch(/GET \/api\/lessons +1 differs/);
+  expect(git(['worktree', 'list']).trim().split('\n')).toHaveLength(1);
 }, 300_000);

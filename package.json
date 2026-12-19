@@ -19,6 +19,7 @@
     "test:live": "bun run tests/live/tutor.ts",
     "check:migrations": "bun run scripts/check-migrations.ts",
     "realdiff": "bun run scripts/realdiff.ts",
+    "realdiff:history": "bun run scripts/realdiff-history.ts",
     "test:full": "bun run test && bun run check:migrations && bun run test:real && bun run test:live"
   },
   "dependencies": {
