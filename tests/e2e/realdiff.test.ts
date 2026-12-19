@@ -79,3 +79,29 @@ test('a base without the exports a side needs can\'t be compared', async () => {
   expect(result.code).toBe(3);
   expect(result.summary).toContain("base can't be compared");
 }, 120_000);
+
+/** A head with one more migration. */
+const migrating = (sql: string) => (s: string) => s.replace('\n];\n', `\n  \`${sql}\`,\n];\n`);
+
+test('a head migration that drops a table is a problem: exit 2', async () => {
+  const head = fixtureHead('head-drop', 'src/db/database.ts', migrating('DROP TABLE marks;'));
+  const result = await realdiff(ROOT, head, join(scratch, 'out-drop'), dataDir);
+  expect(result.code).toBe(2);
+  expect(result.summary).toMatch(/schema 14 → 15 1 problem\n  problem: table marks \(\d+ rows\) is gone\n/);
+}, 120_000);
+
+test('a head migration that adds a column is clean', async () => {
+  const head = fixtureHead('head-column', 'src/db/database.ts', migrating('ALTER TABLE marks ADD COLUMN realdiff_extra TEXT;'));
+  const result = await realdiff(ROOT, head, join(scratch, 'out-column'), dataDir);
+  expect(result.summary).toContain('schema 14 → 15 ok');
+  expect(result.code).toBeLessThan(2);
+}, 120_000);
+
+test('what differs between two runs of base is noise, not a difference', async () => {
+  const clocked = (name: string) => fixtureHead(name, 'src/server/server.ts', s => s.replace("json({ok: true, version: VERSION,", 'json({ok: true, version: VERSION, wall: performance.now(),'));
+  const base = clocked('base-clocked');
+  const result = await realdiff(base, clocked('head-clocked'), join(scratch, 'out-noise'), dataDir);
+  expect(result.code).toBe(0);
+  expect(result.summary).toMatch(/reads: \d+ compared, 1 noise/);
+  expect(result.summary).toContain('GET /api/health');
+}, 120_000);
