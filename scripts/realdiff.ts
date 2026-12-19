@@ -11,9 +11,8 @@
  * Exit 0: nothing differs. 1: something does (a fact, not a failure). 2: a broken run. 3: base
  * can't be compared (it lacks what a side needs).
  *
- * TODO (later M1 sessions): pages (screenshots of tests/browser/pages.ts, desktop-chromium, light,
- * fixed page clock, seeded Math.random, Playwright's comparator); scripts/realdiff.sb (Seatbelt for
- * every child); `realdiff:history`.
+ * Every side runs under scripts/realdiff.sb; pages are compared by lib/realdiff-pages.ts.
+ * TODO (later M1 sessions): `realdiff:history`.
  */
 import {Database} from 'bun:sqlite';
 import {createHash} from 'node:crypto';
@@ -23,6 +22,7 @@ import {basename, join, resolve} from 'node:path';
 import {dataDirFrom} from '../src/config.ts';
 import {DB_FILE} from '../src/db/database.ts';
 import {copyBackupInto, newestDailyBackup} from '../tests/browser/real-copy.ts';
+import {comparePages} from './lib/realdiff-pages.ts';
 import {checkMigrated, describeCheck, snapshot, type MigrationCheck} from './lib/migration-checks.ts';
 
 const SIDE = join(import.meta.dir, 'realdiff-side.ts');
@@ -35,6 +35,8 @@ export interface Options {
   home?: string;
   /** Run base a second time to measure noise (default). Off only to show what noise cancelling does. */
   baseB?: boolean;
+  /** Screenshot and compare the pages (default). Tests about reads alone turn it off. */
+  pages?: boolean;
 }
 
 export class CantCompare extends Error {}
@@ -264,6 +266,7 @@ export async function realdiff(baseCheckout: string, headCheckout: string, out: 
     const newInHead = head.routes.filter(r => !baseA.routes.some(b => b.path === r.path)).map(r => r.path);
     const goneInHead = baseA.routes.filter(r => !headTemplates.has(r.path)).map(r => r.path);
 
+    const pages = options.pages === false ? undefined : await comparePages({a: baseA, b: baseB, head}, ids, now, out);
     for (const side of sides.splice(0)) await side.stop();
     const migrated = new Database(join(dirs.head, DB_FILE), {readonly: true});
     const migration: MigrationCheck = checkMigrated(before, migrated);
@@ -277,8 +280,13 @@ export async function realdiff(baseCheckout: string, headCheckout: string, out: 
     if (unfilled.length > 0) lines.push(`  not walked (no ids for the parameter): ${unfilled.join(', ')}`);
     if (newInHead.length > 0) lines.push(`  new in head, not compared: ${newInHead.join(', ')}`);
     if (goneInHead.length > 0) lines.push(`  gone in head: ${goneInHead.join(', ')}`);
-    lines.push('pages: not yet compared');
-    const code = migration.problems.length > 0 ? 2 : counts.differs > 0 ? 1 : 0;
+    if (pages === undefined) lines.push('pages: not compared');
+    else {
+      lines.push(`pages: ${pages.compared} compared, ${pages.noise} noise, ${pages.identical} identical, ${pages.differs} ${pages.differs === 1 ? 'differs' : 'differ'}`);
+      for (const [template, n] of [...pages.byTemplate].sort()) lines.push(`  ${pad(template, 32)} ${n} ${n === 1 ? 'differs' : 'differ'}`);
+      for (const [template, n] of [...pages.noiseByTemplate].sort()) lines.push(`  ${pad(template, 32)} ${n} noise`);
+    }
+    const code = migration.problems.length > 0 ? 2 : counts.differs + (pages?.differs ?? 0) > 0 ? 1 : 0;
     return finish(code, `${lines.join('\n')}\n`);
   } catch (error) {
     return finish(2, `${header}\nbroken run: ${firstLine(error)}\n`);

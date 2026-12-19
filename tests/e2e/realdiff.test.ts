@@ -51,7 +51,7 @@ function fixtureHead(name: string, file: string, patch: (source: string) => stri
 test('base against itself: nothing differs', async () => {
   const out = join(scratch, 'out-same');
   const started = performance.now();
-  const result = await realdiff(ROOT, ROOT, out, dataDir);
+  const result = await realdiff(ROOT, ROOT, out, dataDir, {pages: false});
   console.log(`${result.summary}(${((performance.now() - started) / 1000).toFixed(1)}s)`);
   expect(result.code).toBe(0);
   expect(result.summary).toContain('backup lectio-2026-12-19.db');
@@ -65,7 +65,7 @@ test('a head that reverses /api/lessons reports only that route', async () => {
     s.replace(/return \{lessons: listLessons\(([^;]*)\)\};/, 'return {lessons: listLessons($1).reverse()};'),
   );
   const out = join(scratch, 'out-lessons');
-  const result = await realdiff(ROOT, head, out, dataDir);
+  const result = await realdiff(ROOT, head, out, dataDir, {pages: false});
   console.log(result.summary);
   expect(result.code).toBe(1);
   const differing = result.summary.split('\n').filter(l => /^  GET .*differs?$/.test(l)).map(l => l.trim().split(/\s+/)[1]);
@@ -75,7 +75,7 @@ test('a head that reverses /api/lessons reports only that route', async () => {
 
 test('a base without the exports a side needs can\'t be compared', async () => {
   const base = fixtureHead('base-old', 'src/server/api.ts', s => s.replace('export function allRoutes', 'function allRoutes'));
-  const result = await realdiff(base, ROOT, join(scratch, 'out-old'), dataDir);
+  const result = await realdiff(base, ROOT, join(scratch, 'out-old'), dataDir, {pages: false});
   expect(result.code).toBe(3);
   expect(result.summary).toContain("base can't be compared");
 }, 120_000);
@@ -85,14 +85,14 @@ const migrating = (sql: string) => (s: string) => s.replace('\n];\n', `\n  \`${s
 
 test('a head migration that drops a table is a problem: exit 2', async () => {
   const head = fixtureHead('head-drop', 'src/db/database.ts', migrating('DROP TABLE marks;'));
-  const result = await realdiff(ROOT, head, join(scratch, 'out-drop'), dataDir);
+  const result = await realdiff(ROOT, head, join(scratch, 'out-drop'), dataDir, {pages: false});
   expect(result.code).toBe(2);
   expect(result.summary).toMatch(/schema 14 → 15 1 problem\n  problem: table marks \(\d+ rows\) is gone\n/);
 }, 120_000);
 
 test('a head migration that adds a column is clean', async () => {
   const head = fixtureHead('head-column', 'src/db/database.ts', migrating('ALTER TABLE marks ADD COLUMN realdiff_extra TEXT;'));
-  const result = await realdiff(ROOT, head, join(scratch, 'out-column'), dataDir);
+  const result = await realdiff(ROOT, head, join(scratch, 'out-column'), dataDir, {pages: false});
   expect(result.summary).toContain('schema 14 → 15 ok');
   expect(result.code).toBeLessThan(2);
 }, 120_000);
@@ -101,13 +101,13 @@ test('what differs between two runs of base is noise, not a difference; without 
   const clocked = (name: string) => fixtureHead(name, 'src/server/server.ts', s => s.replace("json({ok: true, version: VERSION,", 'json({ok: true, version: VERSION, wall: performance.now(),'));
   const base = clocked('base-clocked');
   const head = clocked('head-clocked');
-  const green = await realdiff(base, head, join(scratch, 'out-noise'), dataDir);
+  const green = await realdiff(base, head, join(scratch, 'out-noise'), dataDir, {pages: false});
   console.log(`with base-B:\n${green.summary}`);
   expect(green.code).toBe(0);
   expect(green.summary).toMatch(/reads: \d+ compared, 1 noise/);
   expect(green.summary).toContain('GET /api/health');
   // Red: the same pair, base run once, reports the clock as a difference.
-  const red = await realdiff(base, head, join(scratch, 'out-noise-red'), dataDir, {baseB: false});
+  const red = await realdiff(base, head, join(scratch, 'out-noise-red'), dataDir, {baseB: false, pages: false});
   console.log(`without base-B:\n${red.summary}`);
   expect(red.code).toBe(1);
   expect(red.summary).toMatch(/GET \/api\/health +1 differs/);
@@ -119,7 +119,7 @@ test('summary.txt never carries response text; detail/ does', async () => {
     s.replace(/return \{lessons: listLessons\(([^;]*)\)\};/, `return {lessons: listLessons($1).map(l => ({...l, title: \`\${l.title} ${WORD}\`}))};`),
   );
   const out = join(scratch, 'out-word');
-  const result = await realdiff(ROOT, head, out, dataDir);
+  const result = await realdiff(ROOT, head, out, dataDir, {pages: false});
   expect(result.code).toBe(1);
   expect(readFileSync(join(out, 'summary.txt'), 'utf8')).not.toContain(WORD);
   const detail = readdirSync(join(out, 'detail', 'reads')).map(f => readFileSync(join(out, 'detail', 'reads', f), 'utf8')).join('\n');
@@ -129,11 +129,11 @@ test('summary.txt never carries response text; detail/ does', async () => {
 test('a run that breaks says why in one line and exits 2', async () => {
   const empty = join(scratch, 'no-backups');
   mkdirSync(empty);
-  const result = await realdiff(ROOT, ROOT, join(scratch, 'out-broken'), empty);
+  const result = await realdiff(ROOT, ROOT, join(scratch, 'out-broken'), empty, {pages: false});
   expect(result.code).toBe(2);
   expect(result.summary).toMatch(/^lectio realdiff · broken run: no daily backups in .*\n$/);
   const head = fixtureHead('head-crash', 'src/server/server.ts', s => `throw new Error('the head will not start');\n${s}`);
-  const crashed = await realdiff(ROOT, head, join(scratch, 'out-crash'), dataDir);
+  const crashed = await realdiff(ROOT, head, join(scratch, 'out-crash'), dataDir, {pages: false});
   expect(crashed.code).toBe(2);
   expect(crashed.summary).toContain("broken run: ");
   expect(readFileSync(join(scratch, 'out-crash', 'summary.txt'), 'utf8')).toBe(crashed.summary);
@@ -169,7 +169,7 @@ try {
   const head = fixtureHead('head-probe', 'src/server/api.ts', s => s.replace('const ROUTES: Route[] = [', `${probe}\nconst ROUTES: Route[] = [`).replace('handler: ctx => ({actor: ctx.actor,', 'handler: ctx => ({probe: PROBE, actor: ctx.actor,'));
   const probed = async (sandbox: boolean) => {
     const out = join(scratch, `out-probe-${sandbox}`);
-    await realdiff(ROOT, head, out, dataDir, {sandbox, home});
+    await realdiff(ROOT, head, out, dataDir, {sandbox, home, pages: false});
     return JSON.parse(readFileSync(join(out, 'detail', 'reads', '_api_whoami.head.json'), 'utf8')).body.probe;
   };
   const sandboxed = await probed(true);
@@ -180,3 +180,23 @@ try {
   expect(open.read).toBe('read ~/.lectio/lectio.db');
   if (online) expect(open.fetch).toStartWith('fetched: ');
 }, 120_000);
+
+test('pages: base against itself is identical; a head with one new label and a reversed /api/lessons reports exactly those pages and that route', async () => {
+  const same = await realdiff(ROOT, ROOT, join(scratch, 'out-pages-same'), dataDir);
+  console.log(same.summary);
+  expect(same.code).toBe(0);
+  expect(same.summary).toMatch(/\npages: \d+ compared, \d+ noise, \d+ identical, 0 differ\n/);
+  const head = fixtureHead('head-label', 'src/server/routes/lessons.ts', s =>
+    s.replace(/return \{lessons: listLessons\(([^;]*)\)\};/, 'return {lessons: listLessons($1).reverse()};'),
+  );
+  const today = join(head, 'src/web/Today.tsx');
+  writeFileSync(today, readFileSync(today, 'utf8').replace('<h2 className="page">Today</h2>', '<h2 className="page">Today, again</h2>'));
+  const out = join(scratch, 'out-pages-label');
+  const result = await realdiff(ROOT, head, out, dataDir);
+  console.log(result.summary);
+  expect(result.code).toBe(1);
+  const reported = result.summary.split('\n').filter(l => /^  .*differs?$/.test(l)).map(l => l.trim().replace(/\s+\d+ differs?$/, ''));
+  // The library lists /api/lessons, so the reversed order shows there too, and rightly.
+  expect(reported).toEqual(['GET /api/lessons', '#/', '#/library']);
+  expect(readdirSync(join(out, 'detail', 'pages')).sort()).toEqual(['_.after.png', '_.before.png', '_.diff.png', '_library.after.png', '_library.before.png', '_library.diff.png']);
+}, 300_000);
