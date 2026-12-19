@@ -3,7 +3,6 @@
  * at real lessons before either reaches the real thing. Your data directory is only ever read.
  * What the tutor actually wrote is where a layout really gets tested, and nothing here prints it.
  */
-import {Database} from 'bun:sqlite';
 import {copyFileSync, cpSync, existsSync, mkdtempSync, readdirSync, rmSync, statSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -20,19 +19,29 @@ export function newestBackup(dataDir: string): string {
   return newest;
 }
 
-/** Every table's row count. */
-export function rowCounts(db: Database): Record<string, number> {
-  const tables = db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all() as Array<{name: string}>;
-  return Object.fromEntries(tables.map(t => [t.name, (db.query(`SELECT count(*) AS n FROM "${t.name}"`).get() as {n: number}).n]));
+export {rowCounts} from '../../scripts/lib/migration-checks.ts';
+
+/** The newest daily backup, `lectio-YYYY-MM-DD.db` only: never a labelled or pre-migration one. */
+export function newestDailyBackup(dataDir: string): string {
+  const dir = join(dataDir, BACKUP_DIR);
+  const names = existsSync(dir) ? readdirSync(dir).filter(n => /^lectio-\d{4}-\d{2}-\d{2}\.db$/.test(n)) : [];
+  const newest = names.sort().at(-1);
+  if (newest === undefined) throw new Error(`no daily backups in ${dir}: start lectio once, and it takes one`);
+  return join(dir, newest);
+}
+
+/** Copy one backup and the backed-up assets into `dir`, as a data directory. Not yet opened, so not yet migrated. */
+export function copyBackupInto(dataDir: string, source: string, dir: string): void {
+  copyFileSync(source, join(dir, DB_FILE));
+  const assets = join(dataDir, BACKUP_DIR, ASSETS_DIR);
+  if (existsSync(assets)) cpSync(assets, join(dir, ASSETS_DIR), {recursive: true});
 }
 
 /** Copy the newest backup and its assets somewhere disposable. Not yet opened, so not yet migrated. */
 export function copyNewestBackup(dataDir: string): {dir: string; source: string} {
   const dir = mkdtempSync(join(tmpdir(), 'lectio-real-copy-'));
   const source = newestBackup(dataDir);
-  copyFileSync(source, join(dir, DB_FILE));
-  const assets = join(dataDir, BACKUP_DIR, ASSETS_DIR);
-  if (existsSync(assets)) cpSync(assets, join(dir, ASSETS_DIR), {recursive: true});
+  copyBackupInto(dataDir, source, dir);
   return {dir, source};
 }
 
