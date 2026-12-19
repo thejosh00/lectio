@@ -16,9 +16,9 @@
  */
 import {Database} from 'bun:sqlite';
 import {createHash} from 'node:crypto';
-import {mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync} from 'node:fs';
 import {homedir, tmpdir} from 'node:os';
-import {basename, join, resolve} from 'node:path';
+import {basename, dirname, join, resolve} from 'node:path';
 import {dataDirFrom} from '../src/config.ts';
 import {DB_FILE} from '../src/db/database.ts';
 import {copyBackupInto, newestDailyBackup} from '../tests/browser/real-copy.ts';
@@ -48,10 +48,29 @@ interface Side {
   stop(): Promise<void>;
 }
 
+/** realdiff.sb's parameters for one side: what it may read (system, bun, checkout, modules, side script) and its copy. */
+function profileParams(checkout: string, copy: string, sandbox: {data: string; home: string}): string[] {
+  const bun = realpathSync(Bun.which('bun') ?? process.execPath);
+  const modules = join(checkout, 'node_modules');
+  const resolvedModules = existsSync(modules) ? realpathSync(modules) : realpathSync(checkout);
+  return [
+    `HOME=${realpathSync(sandbox.home)}`,
+    `REAL_HOME=${homedir()}`,
+    `DATA=${realpathSync(sandbox.data)}`,
+    `CHECKOUT=${realpathSync(checkout)}`,
+    `MODULES=${resolvedModules}`,
+    `MODULES_PARENT=${dirname(resolvedModules)}`,
+    `SCRIPTS=${realpathSync(import.meta.dir)}`,
+    // The install prefix (…/Cellar/bun/<v>, or ~/.bun), not just bin/: bun reads beside itself.
+    `BUN=${dirname(dirname(bun))}`,
+    `COPY=${realpathSync(copy)}`,
+  ];
+}
+
 /** Start one side: a child bun from its checkout, on its copy. */
 export async function startSide(checkout: string, dataDir: string, now: string, sandbox: {data: string; home: string} | undefined, home: string): Promise<Side> {
   const bun = ['bun', SIDE];
-  const command = sandbox === undefined ? bun : ['sandbox-exec', '-f', PROFILE, '-D', `HOME=${realpathSync(sandbox.home)}`, '-D', `REAL_HOME=${homedir()}`, '-D', `DATA=${realpathSync(sandbox.data)}`, ...bun];
+  const command = sandbox === undefined ? bun : ['sandbox-exec', '-f', PROFILE, ...profileParams(checkout, dataDir, sandbox).flatMap(p => ['-D', p]), ...bun];
   const child = Bun.spawn(command, {
     cwd: checkout,
     env: {PATH: process.env['PATH'] ?? '', HOME: home, LECTIO_DIR: dataDir, REALDIFF_NOW: now, TZ: 'America/Chicago'},

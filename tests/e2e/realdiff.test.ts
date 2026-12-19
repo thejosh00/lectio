@@ -151,7 +151,6 @@ test('under realdiff.sb a side can read neither your lectio nor the network; wit
   const home = join(scratch, 'planted-home');
   mkdirSync(join(home, '.lectio'), {recursive: true});
   writeFileSync(join(home, '.lectio', 'lectio.db'), 'the learner\'s own data');
-  writeFileSync(join(home, 'outside-url'), OUTSIDE);
   const probe = `
 const PROBE: Record<string, string> = {};
 try {
@@ -161,7 +160,7 @@ try {
   PROBE['read'] = \`refused: \${(error as {code?: string}).code}\`;
 }
 try {
-  const url = (await import('node:fs')).readFileSync(\`\${process.env['HOME']}/outside-url\`, 'utf8');
+  const url = ${JSON.stringify(OUTSIDE)};
   PROBE['fetch'] = \`fetched: \${(await fetch(url, {signal: AbortSignal.timeout(10000)})).status}\`;
 } catch (error) {
   PROBE['fetch'] = \`refused: \${(error as Error).message}\`;
@@ -180,6 +179,28 @@ try {
   expect(sandboxed.fetch).toStartWith('refused: ');
   expect(open.read).toBe('read ~/.lectio/lectio.db');
   if (online) expect(open.fetch).toStartWith('fetched: ');
+}, 120_000);
+
+test('realdiff.sb denies by default: a file in home on no deny-list, and a write outside the copy, are refused too', async () => {
+  const home = join(scratch, 'planted-home-2');
+  mkdirSync(home, {recursive: true});
+  writeFileSync(join(home, 'notes.txt'), 'private notes');
+  const probe = `
+const PROBE2: Record<string, string> = {};
+const fs2 = await import('node:fs');
+try { fs2.readFileSync(\`\${process.env['HOME']}/notes.txt\`, 'utf8'); PROBE2['read'] = 'read'; } catch (error) { PROBE2['read'] = \`refused: \${(error as {code?: string}).code}\`; }
+try { fs2.writeFileSync(\`\${process.env['HOME']}/written.txt\`, 'x'); PROBE2['write'] = 'wrote'; } catch (error) { PROBE2['write'] = \`refused: \${(error as {code?: string}).code}\`; }
+`;
+  const head = fixtureHead('head-probe-2', 'src/server/api.ts', s => s.replace('const ROUTES: Route[] = [', `${probe}\nconst ROUTES: Route[] = [`).replace('handler: ctx => ({actor: ctx.actor,', 'handler: ctx => ({probe: PROBE2, actor: ctx.actor,'));
+  const probed = async (sandbox: boolean) => {
+    const out = join(scratch, `out-probe2-${sandbox}`);
+    await realdiff(ROOT, head, out, dataDir, {sandbox, home, pages: false});
+    return JSON.parse(readFileSync(join(out, 'detail', 'reads', '_api_whoami.head.json'), 'utf8')).body.probe;
+  };
+  const sandboxed = await probed(true);
+  expect(sandboxed).toEqual({read: 'refused: EPERM', write: 'refused: EPERM'});
+  expect(existsSync(join(home, 'written.txt'))).toBe(false);
+  expect(await probed(false)).toEqual({read: 'read', write: 'wrote'});
 }, 120_000);
 
 test('pages: base against itself is identical; a head with one new label and a reversed /api/lessons reports exactly those pages and that route', async () => {

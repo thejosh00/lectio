@@ -1,11 +1,52 @@
 ;; realdiff's Seatbelt profile, for every side it starts: the branch is code nobody has reviewed yet.
-;; It may read the copy it was given, its checkout and node_modules, bun and the Playwright browsers;
-;; it may not read your lectio or the other apps' data, your Claude, SSH or cloud credentials, nor
-;; reach anything but this machine's loopback (its own port).
-;; Parameters (sandbox-exec -D): HOME (the child's), REAL_HOME (yours), DATA (the LECTIO_DIR being copied).
+;; Deny by default. A side may read the system's libraries, bun, its checkout and node_modules, and
+;; realdiff's own side script; it may read and write only the copy it was given. It may not read your
+;; home (so not your lectio, the other apps' data, your Claude, SSH or cloud credentials), nor reach
+;; anything but this machine (its own port).
+;; The Playwright browsers are not opened here: pages are screenshotted by realdiff itself, outside.
+;; Parameters (sandbox-exec -D): HOME (the child's), REAL_HOME (yours), DATA (the LECTIO_DIR being
+;; copied), CHECKOUT (the side's checkout), MODULES (its node_modules, resolved),
+;; MODULES_PARENT (the folder holding it), SCRIPTS (realdiff's
+;; scripts directory), BUN (bun's install prefix, resolved), COPY (the side's copy).
 (version 1)
-(allow default)
+(deny default)
 
+;; A process: run bun, look up system services, read its own limits.
+(allow process-fork)
+(allow process-exec (subpath (param "BUN")))
+(allow signal (target self))
+(allow sysctl-read)
+(allow mach-lookup)
+(allow ipc-posix-shm)
+(allow iokit-open)
+;; Seeing that a path exists is not reading it; module resolution walks parent directories.
+(allow file-read-metadata)
+
+(allow file-read*
+  (literal "/")
+  (subpath "/System")
+  (subpath "/usr/lib")
+  (subpath "/usr/share")
+  (subpath "/private/etc")
+  (subpath "/private/var/db/timezone")
+  (subpath "/private/var/db/dyld")
+  (subpath "/Library/Preferences")
+  (subpath "/dev")
+  (subpath (param "BUN"))
+  (subpath (param "CHECKOUT"))
+  (subpath (param "MODULES"))
+  ;; The listing (not the files) of the folder holding node_modules: bun's bundler reads it when
+  ;; node_modules is a link into another checkout.
+  (literal (param "MODULES_PARENT"))
+  (subpath (param "SCRIPTS")))
+
+(allow file-read* file-write*
+  (subpath (param "COPY"))
+  (literal "/dev/null")
+  (literal "/dev/tty")
+  (regex #"^/dev/fd/"))
+
+;; Belt and braces: none of these, even where an allow above would reach them.
 (deny file-read* file-write*
   (subpath (param "DATA"))
   (subpath (string-append (param "HOME") "/.lectio"))
@@ -23,8 +64,8 @@
   (subpath (string-append (param "REAL_HOME") "/Library/Keychains")))
 
 ;; Loopback only: the side's own listening port, and nothing beyond this machine.
-(deny network-outbound)
 (allow network-outbound (remote ip "localhost:*"))
 (allow network-outbound (remote unix-socket))
-(deny network-bind)
 (allow network-bind (local ip "localhost:*"))
+(allow network-inbound (local ip "localhost:*"))
+(allow system-socket)
