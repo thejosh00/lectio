@@ -1,0 +1,30 @@
+;; realdiff's Seatbelt profile, for every side it starts: the branch is code nobody has reviewed yet.
+;; It may read the copy it was given, its checkout and node_modules, bun and the Playwright browsers;
+;; it may not read your lectio or the other apps' data, your Claude, SSH or cloud credentials, nor
+;; reach anything but this machine's loopback (its own port).
+;; Parameters (sandbox-exec -D): HOME (the child's), REAL_HOME (yours), DATA (the LECTIO_DIR being copied).
+(version 1)
+(allow default)
+
+(deny file-read* file-write*
+  (subpath (param "DATA"))
+  (subpath (string-append (param "HOME") "/.lectio"))
+  (subpath (string-append (param "REAL_HOME") "/.lectio"))
+  (subpath (string-append (param "REAL_HOME") "/.legenda"))
+  (subpath (string-append (param "REAL_HOME") "/.omnifactum"))
+  (subpath (string-append (param "REAL_HOME") "/.otto"))
+  (subpath (string-append (param "REAL_HOME") "/.claude"))
+  (subpath (string-append (param "REAL_HOME") "/.ssh"))
+  (subpath (string-append (param "REAL_HOME") "/.aws"))
+  (subpath (string-append (param "REAL_HOME") "/.gnupg"))
+  (subpath (string-append (param "REAL_HOME") "/.netrc"))
+  (subpath (string-append (param "REAL_HOME") "/.config/gh"))
+  (subpath (string-append (param "REAL_HOME") "/.config/gcloud"))
+  (subpath (string-append (param "REAL_HOME") "/Library/Keychains")))
+
+;; Loopback only: the side's own listening port, and nothing beyond this machine.
+(deny network-outbound)
+(allow network-outbound (remote ip "localhost:*"))
+(allow network-outbound (remote unix-socket))
+(deny network-bind)
+(allow network-bind (local ip "localhost:*"))

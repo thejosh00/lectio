@@ -17,8 +17,8 @@
  */
 import {Database} from 'bun:sqlite';
 import {createHash} from 'node:crypto';
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
-import {tmpdir} from 'node:os';
+import {mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync} from 'node:fs';
+import {homedir, tmpdir} from 'node:os';
 import {basename, join, resolve} from 'node:path';
 import {dataDirFrom} from '../src/config.ts';
 import {DB_FILE} from '../src/db/database.ts';
@@ -26,6 +26,16 @@ import {copyBackupInto, newestDailyBackup} from '../tests/browser/real-copy.ts';
 import {checkMigrated, describeCheck, snapshot, type MigrationCheck} from './lib/migration-checks.ts';
 
 const SIDE = join(import.meta.dir, 'realdiff-side.ts');
+const PROFILE = join(import.meta.dir, 'realdiff.sb');
+
+export interface Options {
+  /** Run each side under realdiff.sb (default). Off only in the test that shows what the profile refuses. */
+  sandbox?: boolean;
+  /** The HOME each side is given (default yours). */
+  home?: string;
+  /** Run base a second time to measure noise (default). Off only to show what noise cancelling does. */
+  baseB?: boolean;
+}
 
 export class CantCompare extends Error {}
 
@@ -37,10 +47,12 @@ interface Side {
 }
 
 /** Start one side: a child bun from its checkout, on its copy. */
-export async function startSide(checkout: string, dataDir: string, now: string): Promise<Side> {
-  const child = Bun.spawn(['bun', SIDE], {
+export async function startSide(checkout: string, dataDir: string, now: string, sandbox: {data: string; home: string} | undefined, home: string): Promise<Side> {
+  const bun = ['bun', SIDE];
+  const command = sandbox === undefined ? bun : ['sandbox-exec', '-f', PROFILE, '-D', `HOME=${realpathSync(sandbox.home)}`, '-D', `REAL_HOME=${homedir()}`, '-D', `DATA=${realpathSync(sandbox.data)}`, ...bun];
+  const child = Bun.spawn(command, {
     cwd: checkout,
-    env: {PATH: process.env['PATH'] ?? '', HOME: process.env['HOME'] ?? '', LECTIO_DIR: dataDir, REALDIFF_NOW: now, TZ: 'America/Chicago'},
+    env: {PATH: process.env['PATH'] ?? '', HOME: home, LECTIO_DIR: dataDir, REALDIFF_NOW: now, TZ: 'America/Chicago'},
     stdout: 'pipe',
     stderr: 'pipe',
   });
@@ -167,6 +179,11 @@ function gitShort(checkout: string): string {
   return out.exitCode === 0 ? out.stdout.toString().trim() : basename(checkout);
 }
 
+/** An error's first line only: a child's stderr can say more than a summary should. */
+function firstLine(error: unknown): string {
+  return String(error instanceof Error ? error.message : error).split('\n')[0]!.slice(0, 200);
+}
+
 const pad = (s: string, n: number) => (s.length >= n ? `${s} ` : s + ' '.repeat(n - s.length));
 
 export interface Result {
@@ -174,15 +191,23 @@ export interface Result {
   summary: string;
 }
 
-export async function realdiff(baseCheckout: string, headCheckout: string, out: string, dataDir: string): Promise<Result> {
+export async function realdiff(baseCheckout: string, headCheckout: string, out: string, dataDir: string, options: Options = {}): Promise<Result> {
+  const home = options.home ?? homedir();
+  const sandbox = options.sandbox === false ? undefined : {data: dataDir, home};
   mkdirSync(join(out, 'detail', 'reads'), {recursive: true});
   const finish = (code: Result['code'], summary: string): Result => {
     writeFileSync(join(out, 'summary.txt'), summary);
     return {code, summary};
   };
-  const source = newestDailyBackup(dataDir);
+  let source: string;
+  try {
+    source = newestDailyBackup(dataDir);
+  } catch (error) {
+    return finish(2, `lectio realdiff · broken run: ${firstLine(error)}\n`);
+  }
   const work = mkdtempSync(join(tmpdir(), 'lectio-realdiff-'));
   const sides: Side[] = [];
+  let header = `lectio realdiff · backup ${basename(source)}`;
   try {
     const dirs = {baseA: join(work, 'base-A'), baseB: join(work, 'base-B'), head: join(work, 'head')};
     for (const dir of Object.values(dirs)) {
@@ -198,20 +223,20 @@ export async function realdiff(baseCheckout: string, headCheckout: string, out: 
     })();
     // Noon in Chicago on the backup's day: one clock for all three.
     const now = `${/lectio-(\d{4}-\d{2}-\d{2})\.db$/.exec(source)![1]}T18:00:00Z`;
-    const header = `lectio realdiff ${gitShort(baseCheckout)} → ${gitShort(headCheckout)} · backup ${basename(source)}`;
+    header = `lectio realdiff ${gitShort(baseCheckout)} → ${gitShort(headCheckout)} · backup ${basename(source)}`;
 
     let baseA: Side;
     let baseB: Side;
     try {
-      baseA = await startSide(baseCheckout, dirs.baseA, now);
+      baseA = await startSide(baseCheckout, dirs.baseA, now, sandbox, home);
       sides.push(baseA);
-      baseB = await startSide(baseCheckout, dirs.baseB, now);
-      sides.push(baseB);
+      baseB = options.baseB === false ? baseA : await startSide(baseCheckout, dirs.baseB, now, sandbox, home);
+      if (baseB !== baseA) sides.push(baseB);
     } catch (error) {
       if (error instanceof CantCompare) return finish(3, `${header}\nbase can't be compared: ${error.message}\n`);
       throw error;
     }
-    const head = await startSide(headCheckout, dirs.head, now);
+    const head = await startSide(headCheckout, dirs.head, now, sandbox, home);
     sides.push(head);
 
     const {reads, unfilled} = readPaths(baseA.routes, ids);
@@ -220,7 +245,8 @@ export async function realdiff(baseCheckout: string, headCheckout: string, out: 
     const byTemplate = new Map<string, number>();
     const noiseByTemplate = new Map<string, number>();
     for (const [template, path] of reads) {
-      const [a, b, h] = await Promise.all([fetchRead(baseA, path), fetchRead(baseB, path), fetchRead(head, path)]);
+      const [a, h] = await Promise.all([fetchRead(baseA, path), fetchRead(head, path)]);
+      const b = baseB === baseA ? a : await fetchRead(baseB, path);
       const {verdict, paths} = judge(a, b, h);
       counts.compared++;
       counts[verdict]++;
@@ -254,6 +280,8 @@ export async function realdiff(baseCheckout: string, headCheckout: string, out: 
     lines.push('pages: not yet compared');
     const code = migration.problems.length > 0 ? 2 : counts.differs > 0 ? 1 : 0;
     return finish(code, `${lines.join('\n')}\n`);
+  } catch (error) {
+    return finish(2, `${header}\nbroken run: ${firstLine(error)}\n`);
   } finally {
     for (const side of sides) await side.stop();
     rmSync(work, {recursive: true, force: true});

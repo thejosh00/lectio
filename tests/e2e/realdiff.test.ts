@@ -97,11 +97,86 @@ test('a head migration that adds a column is clean', async () => {
   expect(result.code).toBeLessThan(2);
 }, 120_000);
 
-test('what differs between two runs of base is noise, not a difference', async () => {
+test('what differs between two runs of base is noise, not a difference; without base-B it would differ', async () => {
   const clocked = (name: string) => fixtureHead(name, 'src/server/server.ts', s => s.replace("json({ok: true, version: VERSION,", 'json({ok: true, version: VERSION, wall: performance.now(),'));
   const base = clocked('base-clocked');
-  const result = await realdiff(base, clocked('head-clocked'), join(scratch, 'out-noise'), dataDir);
-  expect(result.code).toBe(0);
-  expect(result.summary).toMatch(/reads: \d+ compared, 1 noise/);
-  expect(result.summary).toContain('GET /api/health');
+  const head = clocked('head-clocked');
+  const green = await realdiff(base, head, join(scratch, 'out-noise'), dataDir);
+  console.log(`with base-B:\n${green.summary}`);
+  expect(green.code).toBe(0);
+  expect(green.summary).toMatch(/reads: \d+ compared, 1 noise/);
+  expect(green.summary).toContain('GET /api/health');
+  // Red: the same pair, base run once, reports the clock as a difference.
+  const red = await realdiff(base, head, join(scratch, 'out-noise-red'), dataDir, {baseB: false});
+  console.log(`without base-B:\n${red.summary}`);
+  expect(red.code).toBe(1);
+  expect(red.summary).toMatch(/GET \/api\/health +1 differs/);
+}, 120_000);
+
+test('summary.txt never carries response text; detail/ does', async () => {
+  const WORD = 'Quixotrombulant';
+  const head = fixtureHead('head-word', 'src/server/routes/lessons.ts', s =>
+    s.replace(/return \{lessons: listLessons\(([^;]*)\)\};/, `return {lessons: listLessons($1).map(l => ({...l, title: \`\${l.title} ${WORD}\`}))};`),
+  );
+  const out = join(scratch, 'out-word');
+  const result = await realdiff(ROOT, head, out, dataDir);
+  expect(result.code).toBe(1);
+  expect(readFileSync(join(out, 'summary.txt'), 'utf8')).not.toContain(WORD);
+  const detail = readdirSync(join(out, 'detail', 'reads')).map(f => readFileSync(join(out, 'detail', 'reads', f), 'utf8')).join('\n');
+  expect(detail).toContain(WORD);
+}, 120_000);
+
+test('a run that breaks says why in one line and exits 2', async () => {
+  const empty = join(scratch, 'no-backups');
+  mkdirSync(empty);
+  const result = await realdiff(ROOT, ROOT, join(scratch, 'out-broken'), empty);
+  expect(result.code).toBe(2);
+  expect(result.summary).toMatch(/^lectio realdiff · broken run: no daily backups in .*\n$/);
+  const head = fixtureHead('head-crash', 'src/server/server.ts', s => `throw new Error('the head will not start');\n${s}`);
+  const crashed = await realdiff(ROOT, head, join(scratch, 'out-crash'), dataDir);
+  expect(crashed.code).toBe(2);
+  expect(crashed.summary).toContain("broken run: ");
+  expect(readFileSync(join(scratch, 'out-crash', 'summary.txt'), 'utf8')).toBe(crashed.summary);
+}, 120_000);
+
+/**
+ * An address beyond this machine. Not this machine's own LAN address: Seatbelt's "localhost" covers every
+ * address of this machine, so the profile can't tell those apart from loopback.
+ */
+const OUTSIDE = 'http://1.1.1.1/';
+
+test('under realdiff.sb a side can read neither your lectio nor the network; without it, it can', async () => {
+  const online = await fetch(OUTSIDE, {signal: AbortSignal.timeout(3000)}).then(() => true, () => false);
+  const home = join(scratch, 'planted-home');
+  mkdirSync(join(home, '.lectio'), {recursive: true});
+  writeFileSync(join(home, '.lectio', 'lectio.db'), 'the learner\'s own data');
+  writeFileSync(join(home, 'outside-url'), OUTSIDE);
+  const probe = `
+const PROBE: Record<string, string> = {};
+try {
+  (await import('node:fs')).readFileSync(\`\${process.env['HOME']}/.lectio/lectio.db\`);
+  PROBE['read'] = 'read ~/.lectio/lectio.db';
+} catch (error) {
+  PROBE['read'] = \`refused: \${(error as {code?: string}).code}\`;
+}
+try {
+  const url = (await import('node:fs')).readFileSync(\`\${process.env['HOME']}/outside-url\`, 'utf8');
+  PROBE['fetch'] = \`fetched: \${(await fetch(url, {signal: AbortSignal.timeout(10000)})).status}\`;
+} catch (error) {
+  PROBE['fetch'] = \`refused: \${(error as Error).message}\`;
+}
+`;
+  const head = fixtureHead('head-probe', 'src/server/api.ts', s => s.replace('const ROUTES: Route[] = [', `${probe}\nconst ROUTES: Route[] = [`).replace('handler: ctx => ({actor: ctx.actor,', 'handler: ctx => ({probe: PROBE, actor: ctx.actor,'));
+  const probed = async (sandbox: boolean) => {
+    const out = join(scratch, `out-probe-${sandbox}`);
+    await realdiff(ROOT, head, out, dataDir, {sandbox, home});
+    return JSON.parse(readFileSync(join(out, 'detail', 'reads', '_api_whoami.head.json'), 'utf8')).body.probe;
+  };
+  const sandboxed = await probed(true);
+  const open = await probed(false);
+  console.log(`under realdiff.sb:   ${JSON.stringify(sandboxed)}\nwithout the profile: ${JSON.stringify(open)}${online ? '' : '\n(this machine is offline: the open fetch is not shown)'}`);
+  expect(sandboxed.read).toBe('refused: EPERM');
+  expect(sandboxed.fetch).toStartWith('refused: ');
+  expect(open.read).toBe('read ~/.lectio/lectio.db');
+  if (online) expect(open.fetch).toStartWith('fetched: ');
 }, 120_000);
