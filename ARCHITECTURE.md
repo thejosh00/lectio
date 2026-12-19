@@ -1,6 +1,6 @@
 # lectio — architecture
 
-Last checked against: `23d5427` plus R47 (token revoke, session lifetime) on 2026-12-14
+Last checked against: `5414085` plus the realdiff branch (your-data-both-builds M1) on 2026-12-19
 
 ## Purpose and boundaries
 
@@ -54,6 +54,9 @@ flowchart LR
 | Service | `src/local/service.ts` | launchd agent per instance (macOS) |
 | Skills | `skills/lectio-teach/`, `skills/lectio-examine/`, `skills/lectio-build/` | Each has a SKILL.md and a check.sh that wakes it only when there is work |
 | Migration check | `scripts/check-migrations.ts` | Runs this checkout's migrations on a copy of your newest backup |
+| Migration checks | `scripts/lib/migration-checks.ts` | The checks `check:migrations` and realdiff share: version a → b, `integrity_check`, `foreign_key_check`, no table gone or shrunk |
+| realdiff | `scripts/realdiff.ts`, `scripts/realdiff-side.ts`, `scripts/lib/realdiff-pages.ts`, `scripts/realdiff.sb` | Runs base twice and head once, each a child bun from its own checkout under `realdiff.sb`, on its own copy of the newest daily backup at one fixed clock; compares every GET read and the `tests/browser/pages.ts` pages (screenshots by one chromium run outside the sandbox); base-vs-base differences are noise. `<out>/summary.txt` counts only, `<out>/detail/` the responses and PNGs |
+| realdiff history | `scripts/realdiff-history.ts` | `realdiff:history -- --since <date> <out>`: parent vs commit, in temporary worktrees, for each first-parent commit on main since the date; one counts line per commit |
 
 ## Where state lives
 
@@ -87,6 +90,14 @@ Auth is attribution (`src/db/auth.ts`): a token names an actor; its role decides
 | The chat's model (`claude -p`) | started by the server per turn, with the learner's own `claude` sign-in | produce text, which the server saves as the reply | anything else: no tools, no MCP servers, no settings or skills, no lectio token, no session kept; it sees one lesson or one answered question, never a checkup (`src/server/chat.ts`, `src/db/chats.ts`) |
 | Anyone with shell access as you | `lectio token <actor>` opens the database directly | issue any token; `lectio token list` (actor and created, never a token); `lectio token revoke <actor>` (user-only: refused with exit 3 when the CLI's configured token is an agent's; revoking `you` also deletes every session) | (outside the model) |
 | The network | binds 127.0.0.1 unless listen_host is set; Host must be loopback with our port or in allowed_hosts; writes with a foreign Origin get 403 | fetch "/" and the static files under any Host (no data); with an accepted Host, `/api/health` (`ok`, `version`, the running `commit` (or null) and the server's `started` time, and the daily backup's `lastBackup` and `backupStale`: times and a flag, no data) and the widget libraries (`/w/lib/:name`: d3, p5) with no token; the rest of the API only with a token or cookie | DNS-rebind the API |
+
+realdiff runs code nobody has reviewed yet against a copy of your data. Each side runs under
+`scripts/realdiff.sb`, deny by default: it may read the system, bun's install prefix, its checkout,
+node_modules (and the listing of the folder holding it) and realdiff's scripts; read and write only
+its own copy; and reach only this machine. Seatbelt's "localhost" is every address of this machine,
+so a side could reach a service bound to the machine's LAN address. The screenshotting chromium and
+realdiff itself run outside the profile; they read the copy, never your data directory beyond the
+backup they copy (`tests/e2e/realdiff.test.ts` plants a `$HOME/.lectio` and checks both refusals).
 
 Secrets on disk: tokens in the database and in client.json/examiner.json. Data directory and
 backups 0700, database, -wal, -shm, backups and client.json 0600; token files are written 0600;
@@ -145,6 +156,7 @@ The design record is `PLAN.md` (principles, data model, contract, milestones); i
 - 2026-11-26 · A stopped daily backup is said by `whoami`, `/api/health`, a banner and `service status` (R30), copied from legenda · a failed backup only logged, and the folder still looked full; lectio's health route already answers without a token, so it carries the time and the flag too · fe33ec2
 - 2026-12-06 · Fit the memory formula's forgetting rate per subject (#9, lectio proposal): one scale k per subject, fitted from delayed reviews and finished checkups' first tries, 1 below `memory_fit_min_n`; checkups now feed memory scheduling through k · FSRS's default parameters overestimated this learner's recall, so reviews came late · e7ef8fd (its commit message is the record; `PLAN.md` §7 still says FSRS defaults)
 - 2026-12-14 · Revoke by actor, not by token value; tokens stay plain at rest for now (R47), as legenda (af70eee) · a leaked agent token needed a hand-run `sqlite3 DELETE`, and a session outlived its token by up to a year; per-actor revoke needs no token in hand and no migration. Hashing tokens at rest is deferred: it needs a migration and changes the `token` output contract · copied from legenda's R47
+- 2026-12-19 · realdiff (your-data-both-builds M1): base and head on copies of the newest daily backup, reads and pages compared, counts only in the summary; every side under a deny-by-default Seatbelt profile · every check ran on seeded data, and real lessons found what invented ones didn't · `~/workspace/ideas/plans/your-data-both-builds.md`
 
 ## Family
 
@@ -170,6 +182,8 @@ CLI transcripts as evidence.
 bun install --frozen-lockfile
 bun run test               # typecheck + bun test + Playwright
 bun run check:migrations   # a change with a migration: runs it on a copy of your newest backup
+bun run realdiff <base-checkout> <head-checkout> <out>   # which reads and pages differ on a copy of your newest backup
+bun run realdiff:history -- --since <date> <out>          # the same, per commit landed on main since the date
 ```
 
 ## Unverified
@@ -177,6 +191,7 @@ bun run check:migrations   # a change with a migration: runs it on a copy of you
 - The user's running instance: listen_host, allowed_hosts, port, and how the three skills' otto runs are set up.
 - The skills' behaviour in real otto runs (`bun run test:live` exists but spends a real tutor; not run here).
 - `check:migrations` and `test:real` against real data (they read ~/.lectio; not run here).
+- `realdiff` and `realdiff:history` against real data: proven only on a stand-in backup (a seeded instance); the real run reads ~/.lectio's backups and is the user's to run.
 - That examiner.json is always created 0600 (written with mode 0600; not in the tightened set).
 - Whether answers to a checkup that is still open already show in the per-concept counts: the query takes every checkup answer and does not ask whether the checkup is finished (`examFacts` in `src/db/measures.ts`), and no test checks. Read, not run.
 - That finishing a checkup refits k and reschedules the subject's concepts: `tests/e2e/m12-examiner.test.ts` (I12) answers one daily question and three checkup questions, far below `memory_fit_min_n` (30), so k stays 1 and nothing is rescheduled; `tests/e2e/p9-fitted-forgetting.test.ts` fits from reviews and calls `ensureMemoryFits` directly, never through a finished checkup or `startServer`. Read, not run.
