@@ -5,6 +5,13 @@
  * The page is served from a throwaway server on 127.0.0.1, because Chrome won't load modules
  * from file://, and Chrome runs in a throwaway profile, never the user's. Pages here hold no
  * open connection, so `--virtual-time-budget` returns as soon as the page is idle.
+ *
+ * Chrome sandboxes its own helpers with Seatbelt on macOS, and a process already inside a
+ * Seatbelt profile (the tutor under otto's sandbox) can't apply another, so Chrome's helpers die
+ * at once (#11). When a launch dies like that it is tried once more with `--no-sandbox`, and
+ * every launch after it in this process goes straight there; `LECTIO_CHROME_NO_SANDBOX=1` asks
+ * for it from the start. Chrome's own sandbox is never turned off while it works. The pages are
+ * lectio's own, served on 127.0.0.1, and Chrome still runs inside whatever sandbox the caller is in.
  */
 import {mkdtempSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -14,6 +21,27 @@ import {join} from 'node:path';
 const BUDGET_MS = 8000;
 /** After a page has loaded over the DevTools protocol, how long to let it draw. */
 const SETTLE_MS = 600;
+
+const BASE_FLAGS = ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--no-default-browser-check'];
+
+/** Whether Chrome's own sandbox worked here: null until a launch has shown it. */
+let ownSandbox: boolean | null = null;
+
+/** What the checks report as `chrome_sandbox`: false once Chrome had to run without its own sandbox. */
+export function chromeSandbox(): boolean | null {
+  return process.env['LECTIO_CHROME_NO_SANDBOX'] === '1' ? false : ownSandbox;
+}
+
+/** Forget what a launch showed (for tests). */
+export function resetChromeSandbox(): void {
+  ownSandbox = null;
+}
+
+const sandboxFlags = (): string[] => (chromeSandbox() === false ? ['--no-sandbox'] : []);
+
+/** How Chrome dies when it can't apply its own sandbox: a signal, or 133 with "GPU process isn't usable". */
+export const sandboxRefused = (code: number | null, signal: string | number | null, stderr: string): boolean =>
+  signal !== null || code === 133 || /GPU process isn't usable|sandbox/i.test(stderr);
 
 /** Serve `route` on 127.0.0.1 for as long as `use` runs; `route` returns undefined for a 404. */
 export async function withPages<T>(route: (path: string, origin: string) => Response | undefined, use: (origin: string) => Promise<T>): Promise<T> {
@@ -33,17 +61,29 @@ export async function withPages<T>(route: (path: string, origin: string) => Resp
 }
 
 async function chrome(path: string, flags: string[], url: string): Promise<string> {
-  const profile = mkdtempSync(join(tmpdir(), 'lectio-chrome-'));
-  try {
-    const proc = Bun.spawn([path, '--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--no-default-browser-check', `--user-data-dir=${profile}`, `--virtual-time-budget=${BUDGET_MS}`, ...flags, url], {
-      stdout: 'pipe',
-      stderr: 'ignore',
-    });
-    const out = await new Response(proc.stdout).text();
-    if ((await proc.exited) !== 0) throw new Error(`Chrome exited with ${proc.exitCode}`);
-    return out;
-  } finally {
-    rmSync(profile, {recursive: true, force: true});
+  for (;;) {
+    const profile = mkdtempSync(join(tmpdir(), 'lectio-chrome-'));
+    try {
+      const proc = Bun.spawn([path, ...BASE_FLAGS, ...sandboxFlags(), `--user-data-dir=${profile}`, `--virtual-time-budget=${BUDGET_MS}`, ...flags, url], {
+        stdout: 'pipe',
+        stderr: 'pipe',
+      });
+      const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
+      const code = await proc.exited;
+      if (code === 0 && proc.signalCode === null) {
+        if (ownSandbox === null) ownSandbox = true;
+        return out;
+      }
+      // Died before doing anything, the way Chrome does inside another sandbox: once more without its own.
+      if (out === '' && chromeSandbox() !== false && sandboxRefused(code, proc.signalCode, err)) {
+        ownSandbox = false;
+        continue;
+      }
+      const last = err.trim().split('\n').filter(line => line.trim() !== '').at(-1);
+      throw new Error(`Chrome exited with ${proc.exitCode ?? proc.signalCode}${last === undefined ? '' : `: ${last.slice(0, 300)}`}`);
+    } finally {
+      rmSync(profile, {recursive: true, force: true});
+    }
   }
 }
 
@@ -75,8 +115,11 @@ export async function inPage<T>(
   use: (page: Page) => Promise<T>,
   options: {cookies?: Array<{name: string; value: string}>} = {},
 ): Promise<T> {
+  // Over DevTools, Chrome's own process starts even where its helpers can't, and the page just
+  // never answers; so a one-shot launch finds out first whether its sandbox works here.
+  if (chromeSandbox() === null) await chrome(chromePath, ['--dump-dom'], 'about:blank');
   const profile = mkdtempSync(join(tmpdir(), 'lectio-chrome-'));
-  const proc = Bun.spawn([chromePath, '--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--no-default-browser-check', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], {
+  const proc = Bun.spawn([chromePath, ...BASE_FLAGS, ...sandboxFlags(), '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], {
     stdout: 'ignore',
     stderr: 'ignore',
   });
