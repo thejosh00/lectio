@@ -303,14 +303,14 @@ async function quizCommand(args: ParsedArgs, io: CommandIO, json: boolean): Prom
 
 async function practiceCommand(args: ParsedArgs, io: CommandIO, json: boolean): Promise<number> {
   if (json) throw new CommandUsage('lectio practice is interactive; there is no --json form');
-  const result = await call<{practice: Array<{quiz: {id: string} | null; subject: {title: string}}>}>(io, {
+  const result = await call<{practice: Array<{quiz: {id: string} | null; subject: {title: string}}>; put_off: number}>(io, {
     method: 'POST',
     path: '/api/practice',
     body: {subject: flagValue(args, 'subject'), max: flagValue(args, 'max')},
   });
   const ids = result.practice.flatMap(p => (p.quiz === null ? [] : [p.quiz.id]));
   if (ids.length === 0) {
-    io.out('Nothing is due for review. Nice.');
+    io.out(result.put_off > 0 ? `That's today's reviews done. ${result.put_off} put off to another day.` : 'Nothing is due for review. Nice.');
     return EXIT_OK;
   }
   return runAll(io, ids);

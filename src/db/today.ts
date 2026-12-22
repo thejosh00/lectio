@@ -1,6 +1,6 @@
 /**
  * What is waiting for the learner today, per subject: the lesson, the quizzes, how many
- * reviews are due, and — when nothing is ready yet — the real reason why.
+ * reviews fit today, and — when nothing is ready yet — the real reason why.
  */
 import {nextScheduledDay} from '../core/schedule.ts';
 import {addDays} from '../core/time.ts';
@@ -10,9 +10,9 @@ import {visibleFeedback} from './feedback.ts';
 import {unseenPlaybookChange} from './playbook.ts';
 import type {Ctx} from './context.ts';
 import {lessonForDay, readinessOf, unfinishedLessons} from './lessons.ts';
-import {dueConcepts} from './memory.ts';
 import {openBlocker, progressOf, quizItems, visibleQuizzes, type QuizProgress} from './quizzes.ts';
 import {needsYou} from './proposals.ts';
+import {reviewLoadOf} from './reviewLoad.ts';
 import {numberSetting} from './settings.ts';
 import {activeSubjects} from './subjects.ts';
 import {SECONDS_PER_QUESTION} from '../blocks/question.ts';
@@ -34,7 +34,10 @@ export interface TodaySubject {
   quizzes: TodayQuiz[];
   /** When there's no lesson to read: why, in the learner's terms. */
   waiting: {why: string; message: string} | null;
+  /** The reviews practice will offer now: the due concepts that fit today (#12). */
   practice_due: number;
+  /** The day's review load: every due concept, those put off to another day, those a waiting quiz asks, and the room the day has. */
+  reviews: {due: number; put_off: number; in_quiz: number; answered_today: number; room: number};
 }
 
 export interface TodayView {
@@ -95,7 +98,7 @@ export function todayView(ctx: Ctx): TodayView {
   const day = ctx.today();
   const subjects: TodaySubject[] = activeSubjects(ctx).map(subject => {
     const lesson = unfinishedLessons(ctx, subject.id)[0] ?? lessonForDay(ctx, subject.id, day);
-    const due = dueConcepts(ctx, subject.id).length;
+    const {load} = reviewLoadOf(ctx, subject);
     return {
       subject,
       lesson:
@@ -104,7 +107,8 @@ export function todayView(ctx: Ctx): TodayView {
           : {id: lesson.id, title: lesson.title, day: lesson.day, state: lesson.state, estimated_minutes: lesson.estimated_minutes, objectives: lesson.objectives, is_today: lesson.day === day},
       quizzes: visibleQuizzes(ctx, subject.id).map(q => todayQuiz(ctx, q)),
       waiting: lesson !== undefined && lesson.state !== 'finished' && lesson.state !== 'skipped' ? null : waitingFor(ctx, subject),
-      practice_due: due,
+      practice_due: load.today.length,
+      reviews: {due: load.due, put_off: load.put_off, in_quiz: load.in_quiz, answered_today: load.answered_today, room: load.room},
     };
   });
   const seen = getMark(ctx.db, REPLIES_SEEN) ?? '';

@@ -21,9 +21,10 @@ import {attemptFromRow, outcomeOf, type AttemptRow, type Outcome} from './attemp
 import {conceptIds} from './concepts.ts';
 import type {Ctx} from './context.ts';
 import {getLesson, invalid, requireLessonOf, subjectFacts} from './lessons.ts';
-import {dueConcepts, refitMemory} from './memory.ts';
+import {refitMemory} from './memory.ts';
 import {checkVariant, getQuestion, insertQuestion, learnerView, retireQuestion, type LearnerQuestion} from './questions.ts';
 import {resolveId} from './refs.ts';
+import {reviewLoadOf} from './reviewLoad.ts';
 import {runFor} from './runs.ts';
 import {numberSetting} from './settings.ts';
 import {getSubject} from './subjects.ts';
@@ -394,17 +395,19 @@ export function reviseQuiz(ctx: Ctx, quiz: Quiz, input: {quiz: unknown; diagrams
 }
 
 /**
- * Practice: the one quiz the app assembles. For each due concept, earliest due first, one
- * active question tagged with it that stands alone, preferring the one answered least recently. No
- * judgement is involved, so it needs no tutor.
+ * Practice: the one quiz the app assembles. For each of today's reviews (#12: the due concepts
+ * that fit the day, lowest recall first), one active question tagged with it that stands alone,
+ * preferring the one answered least recently. No judgement is involved, so it needs no tutor.
+ * `due` is every due concept, `today` those practice offers now, `put_off` those left for another day.
  */
-export function assemblePractice(ctx: Ctx, subject: Subject, max?: number): {quiz: Quiz | null; existing: boolean; due: number} {
+export function assemblePractice(ctx: Ctx, subject: Subject, max?: number): {quiz: Quiz | null; existing: boolean; due: number; today: number; put_off: number} {
   const cap = Math.min(max ?? numberSetting(ctx.db, 'practice_max'), numberSetting(ctx.db, 'practice_max'));
   const open = ctx.db.query("SELECT * FROM quizzes WHERE subject_id = ? AND kind = 'practice' AND state IN ('ready', 'open') ORDER BY added DESC LIMIT 1").get(subject.id) as Quiz | null;
-  const due = dueConcepts(ctx, subject.id);
-  if (open !== null) return {quiz: open, existing: true, due: due.length};
+  const {load, today_ids: todayIds} = reviewLoadOf(ctx, subject);
+  const counts = {due: load.due, today: load.today.length, put_off: load.put_off};
+  if (open !== null) return {quiz: open, existing: true, ...counts};
   const picked: string[] = [];
-  for (const concept of due) {
+  for (const conceptId of todayIds) {
     if (picked.length >= cap) break;
     const candidates = ctx.db
       .query(
@@ -413,19 +416,20 @@ export function assemblePractice(ctx: Ctx, subject: Subject, max?: number): {qui
          WHERE qc.concept_id = ? AND q.status = 'active'
          ORDER BY last IS NOT NULL, last, q.added`,
       )
-      .all(concept.concept_id) as Array<{id: string; prompt: string; last: string | null}>;
+      .all(conceptId) as Array<{id: string; prompt: string; last: string | null}>;
     // One that points back at its lesson ("Same `img` as above") can't be answered here: skip it until it is rewritten.
     const choice = candidates.find(c => !picked.includes(c.id) && leansOn(c.prompt).length === 0);
     if (choice !== undefined) picked.push(choice.id);
   }
-  if (picked.length === 0) return {quiz: null, existing: false, due: due.length};
+  if (picked.length === 0) return {quiz: null, existing: false, ...counts};
   const id = ctx.newId();
+  const rationale = `${counts.today} review${counts.today === 1 ? '' : 's'} for today${counts.put_off > 0 ? `; ${counts.put_off} put off` : ''}`;
   ctx.db
     .query("INSERT INTO quizzes (id, subject_id, day, kind, lesson_id, rationale, run_id, added_by, state, added) VALUES (?, ?, ?, 'practice', NULL, ?, NULL, ?, 'ready', ?)")
-    .run(id, subject.id, ctx.today(), `${due.length} concept${due.length === 1 ? '' : 's'} due for review`, ctx.actor, ctx.now());
+    .run(id, subject.id, ctx.today(), rationale, ctx.actor, ctx.now());
   picked.forEach((questionId, position) => ctx.db.query("INSERT INTO quiz_items (quiz_id, position, question_id, role) VALUES (?, ?, ?, 'review')").run(id, position, questionId));
   ctx.event('quiz', id, {kind: 'added', subject_id: subject.id, quiz_kind: 'practice', items: picked.length});
-  return {quiz: getQuiz(ctx, id)!, existing: false, due: due.length};
+  return {quiz: getQuiz(ctx, id)!, existing: false, ...counts};
 }
 
 /** Quizzes the learner should see for a subject: unfinished ones, and today's. Checkups only for those who may see them. */

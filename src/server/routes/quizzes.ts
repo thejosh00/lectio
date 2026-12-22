@@ -58,7 +58,7 @@ export const quizRoutes: Route[] = [
         const max = int(req.body, 'max', 1);
         const subjects = ref === undefined ? activeSubjects(ctx) : [resolveSubject(ctx, ref)];
         const results = subjects.map(subject => ({subject: {id: subject.id, title: subject.title}, ...assemblePractice(ctx, subject, max)}));
-        return {practice: results.filter(r => r.quiz !== null || ref !== undefined), due: results.reduce((sum, r) => sum + r.due, 0)};
+        return {practice: results.filter(r => r.quiz !== null || ref !== undefined), due: results.reduce((sum, r) => sum + r.due, 0), put_off: results.reduce((sum, r) => sum + r.put_off, 0)};
       }),
   },
 ];

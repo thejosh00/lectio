@@ -24,6 +24,7 @@ import {LEARNER_SCOPE, noteView, subjectScope} from './notes.ts';
 import {playbookView} from './playbook.ts';
 import {getQuestion} from './questions.ts';
 import {quizDetail, visibleQuizzes} from './quizzes.ts';
+import {practiceDays, reviewLoadOf} from './reviewLoad.ts';
 import {lastFinishedRun, listRuns, openRunOf} from './runs.ts';
 import {getSetting, numberSetting} from './settings.ts';
 import {activeSubjects, getSubject} from './subjects.ts';
@@ -180,6 +181,8 @@ function subjectContext(ctx: Ctx, subject: Subject, since: string, contextSince:
     },
     // This learner's pace here against the generic estimate (#6): lessons as a ratio, quizzes in seconds a question.
     calibration: calibrationOf(ctx, subject.id),
+    // What of the due concepts fits today (#12): `today` is the keys to bring back, lowest recall first; the rest are put off.
+    review_load: {...reviewLoadOf(ctx, subject).load, practice_days: practiceDays(ctx, subject.id)},
   };
 }
 

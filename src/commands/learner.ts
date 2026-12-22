@@ -44,6 +44,7 @@ interface TodayBody {
     quizzes: Array<{id: string; kind: string; state: string; counts: Record<string, number>; estimate_minutes: number; blocked: string | null; progress: {answered: number; total: number}}>;
     waiting: {message: string} | null;
     practice_due: number;
+    reviews: {put_off: number; in_quiz: number};
   }>;
   replies: Feedback[];
   practice_due: number;
@@ -63,7 +64,10 @@ function todayLines(body: TodayBody): string[] {
       const where = q.state === 'finished' ? 'finished' : q.blocked !== null ? q.blocked : `${q.progress.answered}/${q.progress.total} answered`;
       out.push(`  ${q.kind} quiz: ${parts} — ~${q.estimate_minutes} min (${where})  ${q.id}`);
     }
-    if (s.practice_due > 0) out.push(`  practice: ${s.practice_due} review${s.practice_due === 1 ? '' : 's'} due — lectio practice --subject ${s.subject.id}`);
+    const putOff = s.reviews.put_off;
+    if (s.practice_due > 0) out.push(`  practice: ${s.practice_due} review${s.practice_due === 1 ? '' : 's'} today${putOff > 0 ? ` (${putOff} put off)` : ''} — lectio practice --subject ${s.subject.id}`);
+    // None left to offer: they are answered, or a quiz above still holds them.
+    else if (putOff > 0) out.push(`  reviews: ${s.reviews.in_quiz > 0 ? "today's are in the quiz" : 'done for today'} (${putOff} put off to another day)`);
     out.push('');
   }
   if (body.replies.length > 0) {

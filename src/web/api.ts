@@ -121,6 +121,7 @@ export interface TodayView {
     quizzes: TodayQuiz[];
     waiting: {why: string; message: string} | null;
     practice_due: number;
+    reviews: {due: number; put_off: number; in_quiz: number; answered_today: number; room: number};
   }>;
   replies: Feedback[];
   practice_due: number;
