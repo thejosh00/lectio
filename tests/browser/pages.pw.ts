@@ -25,6 +25,15 @@ for (const colorScheme of ['dark', 'light'] as const) {
   });
 }
 
+// Its own seed: the days it moves the clock on would change every picture of the shared one.
+test('today with more reviews due than the day holds, holds', async ({lectio, signedIn: page}, testInfo) => {
+  await lectio.seed('overloaded');
+  await page.goto(`${lectio.url}/#/`);
+  await expect(page.locator('.card', {hasText: 'Knots'})).toContainText('4 reviews today · 2 put off');
+  await page.waitForTimeout(500);
+  await pageHolds(page, testInfo, 'today-overloaded');
+});
+
 /** The page has drawn and its loads have landed: a reload before then cancels them, and WebKit reports that as an error. */
 async function settled(page: Page) {
   await page.locator('main.content > *').first().waitFor();

@@ -1,7 +1,7 @@
 /** What a browser test starts from. Generic content only: nothing personal belongs in fixtures. */
 import {chmodSync, copyFileSync, mkdirSync, utimesSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {ownershipLesson, ownershipQuiz, rustSubject, startRun, submitLesson, submitQuiz} from '../helpers/fixtures.ts';
+import {answerQ, ownershipLesson, ownershipQuiz, rustSubject, startRun, submitLesson, submitQuiz} from '../helpers/fixtures.ts';
 import type {Instance} from '../helpers/instance.ts';
 import {setSetting} from '../../src/db/settings.ts';
 
@@ -87,6 +87,9 @@ function fakeClaude(lc: Instance): void {
 
 const CHECKUP_KEYS = ['stack-vs-heap', 'ownership', 'moves'];
 
+const KNOTS = ['k1', 'k2', 'k3', 'k4', 'k5', 'k6'];
+const knotQuestion = (key: string) => ({type: 'short_text', aim: 'recall', difficulty: 1, concepts: [key], prompt: `Which knot is ${key}?`, body: {accept: [key]}, explanation: `It is ${key}.`});
+
 export const seeds: Record<string, (lc: Instance) => Promise<unknown>> = {
   empty: async () => ({}),
 
@@ -150,6 +153,42 @@ export const seeds: Record<string, (lc: Instance) => Promise<unknown>> = {
     const items = CHECKUP_KEYS.map(key => ({question: {type: 'short_text', aim: 'apply', difficulty: 3, concepts: [key], prompt: `Who frees a value, in ${key}?`, body: {accept: ['owner']}, explanation: 'The owner.'}}));
     const submitted = await ok('exam submit', lc.j(['exam', 'submit', subject, '--run', exam, '--file', lc.file('exam.json', {rationale: 'A check.', items})], EXAMINER));
     return {subject, lesson: lesson.json.lesson.id, quiz: submitted.json.quiz.id};
+  },
+
+  /**
+   * More reviews due than a day holds (#12): "Knots", 5 minutes a day, six concepts learned four
+   * days ago and all due. The day holds four answers, so Today offers four and two are put off.
+   * The same day as `overloaded()` in tests/e2e/p12-review-budget.test.ts.
+   */
+  async overloaded(lc) {
+    const added = await ok('subject', lc.j(['subject', 'add', 'Knots', '--goal', 'tie the common knots', '--minutes', '5', '--days', 'daily']));
+    const subject = added.json.subject.id as string;
+    const concepts = [...KNOTS, 'k7'].map((key, i) => ({key, title: `Knot ${key}`, summary: `How to tie ${key}`, prereqs: [], position: i + 1}));
+    await ok('concepts', lc.j(['concepts', 'upsert', subject, '--file', lc.file('concepts.json', concepts)], TUTOR));
+    const run = await startRun(lc);
+    const lesson = await ok('lesson', submitLesson(lc, subject, run, {
+      title: 'Six knots',
+      objectives: ['Tie each knot'],
+      estimated_minutes: 4,
+      rationale: 'The first knots.',
+      sources: [{title: 'A knot book', url: 'https://example.com/knots'}],
+      concepts: KNOTS.map(key => ({key, role: 'new'})),
+      blocks: [
+        ...KNOTS.map(key => ({type: 'markdown', approach: 'explanation', concepts: [key], body: {md: `The knot ${key}: ${'over and under, then pull it tight. '.repeat(5)}`}})),
+        {type: 'question', approach: 'retrieval', concepts: ['k1'], body: {ref: 'q1'}},
+      ],
+      questions: [{ref: 'q1', ...knotQuestion('k1'), prompt: 'Name the knot k1 again.'}],
+    }));
+    const quiz = await ok('quiz', submitQuiz(lc, subject, run, {lesson: lesson.json.lesson.id, rationale: 'Six knots, new today.', items: KNOTS.map(key => ({role: 'new', question: knotQuestion(key)}))}));
+    await ok('finish', lc.j(['finish', lesson.json.lesson.id]));
+    // k6 missed and k5 guessed, so those two come back first.
+    for (const [i, key] of KNOTS.entries()) {
+      lc.advance({minutes: 1});
+      await answerQ(lc, {question: (quiz.json.question_ids as string[])[i]!, quiz: quiz.json.quiz.id, seconds: 30, answer: key === 'k6' ? 'a bow' : key, confidence: key === 'k5' ? 'guess' : 'sure'});
+    }
+    await ok('run finish', lc.j(['run', 'finish', run, '--outcome', 'ok', '--summary', 'Taught.'], TUTOR));
+    lc.advance({days: 4});
+    return {subject, lesson: lesson.json.lesson.id, quiz: quiz.json.quiz.id};
   },
 
   /** The subject now, its lesson later: for one that arrives while the page is open. */

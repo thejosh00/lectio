@@ -114,6 +114,32 @@ test('a review comes due days later, and practising it works', async ({lectio, s
   await expect(page.locator('.question')).toBeVisible();
 });
 
+test('more reviews due than the day holds: Today says what fits and what was put off, and practising them ends the day', async ({lectio, signedIn: page}, testInfo) => {
+  await lectio.seed('overloaded');
+  await page.goto(`${lectio.url}/#/`);
+  const card = page.locator('.card', {hasText: 'Knots'});
+  await expect(card).toContainText('4 reviews today');
+  await expect(card).toContainText('2 put off');
+  await card.getByRole('button', {name: 'Practice'}).click();
+  await expect(page).toHaveURL(/#\/quiz\//);
+  // Four questions, each naming its knot (the quiz's wording or the lesson's): the answer is the name.
+  for (let i = 0; i < 4; i++) {
+    await expect(page.locator('.verdict')).toHaveCount(0);
+    await expect(page.locator('.question .prompt')).toContainText(/k\d/);
+    const prompt = await page.locator('.question .prompt').innerText();
+    await page.getByLabel('your answer').fill(/k\d/.exec(prompt)![0]);
+    await sure(page).click();
+    await expect(page.locator('.verdict')).toContainText('Right');
+    await page.getByRole('button', {name: i < 3 ? 'Next' : 'See how you did'}).click();
+  }
+  await expect(page.locator('.score-big')).toBeVisible();
+  await freshToday(page);
+  await expect(card).toContainText("That's today's reviews done");
+  await expect(card).toContainText('2 put off to another day');
+  await expect(card.getByRole('button', {name: /Practice/})).toHaveCount(0);
+  await pageHolds(page, testInfo, 'today-reviews-done');
+});
+
 test('approving a proposal on the Improvements page clears it', async ({lectio, signedIn: page}) => {
   await lectio.seed('everything');
   await page.goto(`${lectio.url}/#/`);

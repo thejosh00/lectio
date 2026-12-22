@@ -1,6 +1,6 @@
 /**
- * Today: for each subject, the lesson and quiz waiting, reviews due, and — when nothing
- * is ready — the real reason. Replies from the tutor since you last looked go on top.
+ * Today: for each subject, the lesson and quiz waiting, the reviews that fit today (and how
+ * many were put off), and — when nothing is ready — the real reason. Replies from the tutor since you last looked go on top.
  */
 import {FEEDBACK_LABELS} from '../core/feedbackKinds.ts';
 import {post, type TodayQuiz, type TodayView} from './api.ts';
@@ -24,8 +24,8 @@ function quizLine(q: TodayQuiz): string {
 }
 
 /**
- * Practice can be taken more than once a day: what didn't fit in the first (practice_max) is
- * still due after it. So the first one today is "Today's practice" once done, and any after it
+ * Practice can be taken more than once a day: what of today's reviews didn't fit in the first
+ * (practice_max) is still offered after it. So the first one today is "Today's practice" once done, and any after it
  * "More practice". Only today's finished quizzes are listed, so done means today.
  */
 function quizLabel(quiz: TodayQuiz, all: readonly TodayQuiz[]): string {
@@ -169,8 +169,20 @@ export function TodayView() {
           {s.quizzes.map(q => (
             <QuizRow key={q.id} quiz={q} all={s.quizzes} />
           ))}
-          {s.practice_due > 0 && !s.quizzes.some(q => q.kind === 'practice' && q.state !== 'finished') && (() => {
-            // After a practice today, what is still due is what didn't fit in it (practice_max), so it reads as more.
+          {!s.quizzes.some(q => q.kind === 'practice' && q.state !== 'finished') && (() => {
+            // practice_due is what practice will offer today: the reviews that fit the day's minutes. The rest are put off.
+            const putOff = s.reviews.put_off;
+            if (s.practice_due === 0) {
+              if (putOff === 0) return null;
+              // Nothing more fits today: its room went to a quiz still waiting (a checkup takes none), or to answers already given.
+              const inQuiz = s.quizzes.some(q => q.kind !== 'practice' && q.kind !== 'exam' && (q.state === 'ready' || q.state === 'open'));
+              return (
+                <p className="small-text muted" style={{marginBottom: 0}}>
+                  {inQuiz ? "Today's reviews are in the quiz" : "That's today's reviews done"} · {putOff} put off to another day
+                </p>
+              );
+            }
+            // After a practice today, what practice still offers is the rest of today's (practice_max a time), so it reads as more.
             const again = s.quizzes.some(q => q.kind === 'practice' && q.state === 'finished');
             return (
               <div className="row" style={{marginTop: 10}}>
@@ -178,7 +190,8 @@ export function TodayView() {
                   <strong>{again ? 'More practice' : 'Practice'}</strong>{' '}
                   <span className="small-text muted">
                     {s.practice_due}
-                    {again ? ' more' : ''} review{s.practice_due === 1 ? '' : 's'} due
+                    {again ? ' more' : ''} review{s.practice_due === 1 ? '' : 's'} today
+                    {putOff > 0 ? ` · ${putOff} put off` : ''}
                   </span>
                 </div>
                 <button type="button" className="small" onClick={() => void practice(s.subject.id)}>
