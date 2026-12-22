@@ -47,10 +47,14 @@ test('the first counted attempt on a newly introduced concept creates its memory
 });
 
 test('a clock moved across days shows concepts falling due and practice picking them', async () => {
-  const {free} = await dayOne();
+  const {free, quizId} = await dayOne();
   lc.advance({days: 2});
   expect((await lc.j(['today'])).json.subjects[0].practice_due).toBe(0);
   lc.advance({days: 1});
+  // #12: the day-one quiz is still open and asks about ownership, so the due concept is that quiz's, not practice's to offer.
+  expect((await lc.j(['today'])).json.subjects[0]).toMatchObject({practice_due: 0, reviews: {due: 1, in_quiz: 1, put_off: 0}});
+  // As if a newer quiz had replaced it: now the review is practice's.
+  lc.db.query("UPDATE quizzes SET state = 'superseded' WHERE id = ?").run(quizId);
   const today = await lc.j(['today']);
   expect(today.json.subjects[0].practice_due).toBe(1);
   expect((await memoryOf('ownership')).is_due).toBe(true);
@@ -75,13 +79,16 @@ test('a clock moved across days shows concepts falling due and practice picking 
 });
 
 test('practice passes over a question that points back at its lesson', async () => {
-  const {free} = await dayOne();
+  const {free, quizId} = await dayOne();
   // Written before submissions refused it: in practice there is no lesson above it.
   lc.db.query('UPDATE questions SET prompt = ? WHERE id = ?').run('Same `img` as above (each value = 10·row + column). Why can Rust free memory?', free);
   lc.advance({days: 3});
+  // #12: while the day-one quiz is unfinished its due concept is not practice's to offer; here it is out of the way.
+  lc.db.query("UPDATE quizzes SET state = 'superseded' WHERE id = ?").run(quizId);
   expect((await lc.j(['today'])).json.subjects[0].practice_due).toBe(1);
   await lc.cli(['practice'], {lines: ['b', 's', 'g', 'b', 's', 'g', 'b', 's', 'g']});
   const served = lc.db.query("SELECT qi.question_id FROM quiz_items qi JOIN quizzes z ON z.id = qi.quiz_id WHERE z.kind = 'practice'").all() as Array<{question_id: string}>;
+  expect(served).toHaveLength(1);
   expect(served.map(s => s.question_id)).not.toContain(free);
 });
 
