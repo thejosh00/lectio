@@ -124,8 +124,11 @@ export interface DayBudgetInput {
   planned_quiz?: (DayPart & {questions: number}) | null;
 }
 
+/** The lesson's share of a day's budget: 60%. */
+export const lessonShareOf = (minutesPerDay: number) => Math.round(minutesPerDay * 0.6);
+
 /** The quiz's share of a day's budget: what is left after the lesson's 60%. */
-const quizShareOf = (minutesPerDay: number) => minutesPerDay - Math.round(minutesPerDay * 0.6);
+const quizShareOf = (minutesPerDay: number) => minutesPerDay - lessonShareOf(minutesPerDay);
 
 /**
  * The day's lesson and quiz, as this learner will take them, against the subject's daily
