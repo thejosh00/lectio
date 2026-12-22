@@ -5,6 +5,7 @@
  */
 import {afterEach, expect, test} from 'bun:test';
 import {builderExamples, examinerExamples, tutorExamples, type Example} from '../../src/core/agentsDoc.ts';
+import {MIN_REVIEW_ROOM} from '../../src/core/reviewLoad.ts';
 import {contractOptions} from '../../src/db/contract.ts';
 import {answerQ, ownershipLesson, ownershipQuiz, rustSubject, startRun, submitLesson, submitQuiz} from '../helpers/fixtures.ts';
 import {startInstance, type Instance} from '../helpers/instance.ts';
@@ -205,6 +206,37 @@ test('every example in the contract runs as documented', async () => {
   expect(rust.recent_lessons.find((l: {id: string}) => l.id === values['<lesson>']).assigned_arm).toBeNull();
   // The context's calibration (#6): now one timed lesson, still under three.
   expect(rust.calibration).toMatchObject({n: 1, calibrated: false, ratio: 1});
+  // The context's review load (#12), beside the budget. No answer has counted for memory yet, so nothing is
+  // due: nothing offered, in a quiz or put off. The lesson read today is the written one, and the questions
+  // still waiting in the subject's quizzes use the room its minutes leave.
+  const load = rust.review_load as {due: number; minutes: number; lesson_minutes: number; lesson_from: string; seconds_per_question: number; room: number; waiting: number; in_quiz: number; today: string[]; put_off: number};
+  // (A copy: the numbers are read again below.)
+  expect({...load}).toMatchObject({
+    due: 0,
+    minutes: expect.any(Number),
+    lesson_minutes: expect.any(Number),
+    lesson_from: 'written',
+    seconds_per_question: 45,
+    room: expect.any(Number),
+    answered_today: 0,
+    waiting: expect.any(Number),
+    in_quiz: 0,
+    today: [],
+    put_off: 0,
+    practice_days: [],
+  });
+  expect(['written', 'share', 'none']).toContain(load.lesson_from);
+  expect(load.lesson_minutes).toBeGreaterThan(0);
+  expect(load.minutes).toBe(Math.max(0, rust.budget.minutes_per_day - load.lesson_minutes));
+  expect(load.room).toBe(Math.max(MIN_REVIEW_ROOM, Math.floor((load.minutes * 60) / load.seconds_per_question)));
+  expect(load.due).toBe(load.in_quiz + load.today.length + load.put_off);
+  // What the learner's Today says of the same day: the waiting questions, and the same load.
+  const rustToday = (await lc.j(['today'])).json.subjects.find((s: {subject: {id: string}}) => s.subject.id === values['<subject>']);
+  const unanswered = rustToday.quizzes.filter((q: {kind: string}) => q.kind !== 'exam').reduce((n: number, q: {progress: {total: number; answered: number}}) => n + q.progress.total - q.progress.answered, 0);
+  expect(unanswered).toBeGreaterThan(0);
+  expect(load.waiting).toBe(unanswered);
+  expect(rustToday.practice_due).toBe(0);
+  expect(rustToday.reviews).toEqual({due: 0, put_off: 0, in_quiz: 0, answered_today: 0, room: load.room});
   const [experiment] = rust.measures.experiments;
   const other = seen.arm === 'a' ? 'b' : 'a';
   expect(experiment[seen.arm]).toMatchObject({median_seen_seconds: 40, median_active_seconds: 200, timed_lessons: 1});

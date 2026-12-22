@@ -666,10 +666,22 @@ and creates nothing.
 across the syllabus at rising difficulty. Probe attempts never count toward memory or
 retention. They tell the tutor where to start, and it marks concepts `known` from them.
 
-**Practice** is the one quiz the app assembles itself, on demand. For each due concept, it
-picks one active question tagged with the concept, preferring the one answered least
-recently. Earliest-due concepts come first, up to `practice_max`. No judgement is involved, so
-it needs no tutor.
+**Practice** is the one quiz the app assembles itself, on demand. It offers today's reviews:
+the due concepts that fit the subject's day, lowest recall first, up to `practice_max`. For
+each, it picks one active question tagged with the concept, preferring the one answered least
+recently. Once today's are answered it says the day's reviews are done. No judgement is
+involved, so it needs no tutor.
+
+**The review load** (#12, 2026-12-21; `src/core/reviewLoad.ts`). With a fitted forgetting
+scale nearly every concept can be due every day, so "due" alone no longer says what to bring
+back. A subject's day has room for the answers its minutes hold: `minutes_per_day` less the
+lesson (the written one at this learner's pace; the 60% share while today's isn't written
+yet; nothing on a day without one), at the learner's seconds per question, never under 3.
+Answers already given today and questions waiting in a quiz use that room. The due concepts
+that still fit, lowest recall first, are today's reviews; a due concept a waiting quiz
+already asks is part of the day; the rest are put off to another day. It is computed on
+read, never stored, and the tutor reads it as `review_load` in its context, with the last 7
+days of practice.
 
 ## 7. Measuring learning
 
@@ -719,7 +731,8 @@ Mobile-first, as in legenda: a lesson a day is a phone habit. Views:
 
 1. **Today** (home). For each active subject: today's lesson (title, minutes, objectives,
    state) and quiz (question count split new/review, minutes). Also replies from the tutor
-   since you last looked, and "Practice: N reviews due". When nothing is ready yet: "Your
+   since you last looked, and "Practice: N reviews today", with how many were put off to
+   another day (§6, the review load). When nothing is ready yet: "Your
    lesson arrives after 6:00", or "Finish yesterday's lesson first", using the real reason
    from `due`.
 2. **Lesson.** Blocks top to bottom with a progress bar. Inline `question` blocks are
@@ -794,7 +807,7 @@ lectio lesson [today|<lesson>] [--subject …]  # print it in the terminal; visu
 lectio finish <lesson> [--rate clear|confusing|…] [--note …]
 lectio skip <lesson> --reason know_it|not_now|not_interested
 lectio quiz [today|<quiz>] [--subject …]      # take it in the terminal, interactively
-lectio practice [--subject …] [--max N]       # due reviews, now
+lectio practice [--subject …] [--max N]       # today's reviews, now
 lectio rate lesson|block|question <id> <kind> [--note …]
 lectio ask <block|question> "<question>"
 lectio dispute <attempt>
@@ -971,9 +984,12 @@ reflect → finish.**
      write a short orientation lesson (a map of the subject and the road ahead) and a
      placement quiz. Next run, mark what the probes showed is `known`.
    - **Otherwise**, choose 0–2 new concepts, whose prerequisites must have recall ≥ 0.8. Pick
-     0 when same-day accuracy has been well under target or due reviews are piling up. Then
-     choose reviews: due concepts with the lowest recall first, recent misconceptions, and
-     anything from a lesson rated `confusing`. Fit the budget: roughly 60% lesson and 40%
+     0 when same-day accuracy has been well under target or reviews are piling up: that is
+     `review_load.put_off` staying high day after day, not `due` (with a fitted forgetting
+     scale nearly everything can be due every day). Then choose reviews: from
+     `review_load.today` (the due concepts that fit the day, lowest recall first), recent
+     misconceptions, and anything from a lesson rated `confusing`. A shorter lesson leaves
+     more room for reviews. Fit the budget: roughly 60% lesson and 40%
      quiz. Reading runs at about 200 words a minute, a question takes about 45 s, and widgets
      take their own estimate. Shorter beats complete.
    - Respect subject feedback (`slower`, `more_examples`…) and the learner's own `note` and
@@ -1374,7 +1390,7 @@ Defaults are chosen so whoever builds this is never blocked, and any of them can
 | When is the quiz: right after the lesson, or the next day? | Right after: today's `new` items plus spaced reviews of earlier days. The reviews carry the retention signal |
 | Memory per concept or per question? | Per concept, because the tutor writes variants (§7) |
 | Weekends? | `days: daily` by default; per subject |
-| Learner is ahead and wants more today | Practice (app-assembled reviews). An "extra lesson" request is a later addition |
+| Learner is ahead and wants more today | Practice (app-assembled reviews, up to the day's review load). An "extra lesson" request is a later addition |
 | Widget libraries | d3, p5, three, vendored and pinned |
 | Free-response grading | Self-graded on the spot, re-graded by the tutor next run; both kept |
 | Interactive terminal quiz | Yes, in M2. Visual blocks print their `alt` and a link |

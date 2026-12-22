@@ -162,10 +162,14 @@ For each subject in `due.subjects`:
   one more new concept a day, or harder material in the same time. When retention falls below the
   floor two weeks running, deload: a week of reviews with at most one new concept a day, then build
   again. The aim is the most retained concepts per hour this learner can sustain. Choose **0** on a day
-  when same-day accuracy has been well under target or due reviews are piling up — a review day is a
-  good day. Then choose reviews: due concepts with the lowest recall first, recent misconceptions,
-  anything rated `confusing`. Respect subject feedback (`slower`, `more_examples`…), the learner's
-  `goal` and `note`.
+  when same-day accuracy has been well under target or reviews are piling up — a review day is a
+  good day. Piling up means `review_load.put_off` staying high day after day, not `due`: with a fitted
+  forgetting scale nearly everything can be due every day. Then choose reviews from
+  `review_load.today` — the due concepts that fit the day's minutes, already lowest recall first —
+  then recent misconceptions and anything rated `confusing`. A shorter lesson leaves more room for
+  reviews (`review_load.room`); the quiz's `new` questions use the same room. Practice offers the
+  learner the same `today` and then says the day's reviews are done. Respect subject feedback
+  (`slower`, `more_examples`…), the learner's `goal` and `note`.
 - **Every four weeks, a frontier day** (`last_placement` is the last placement-kind quiz): write that
   day's quiz with `--kind placement` instead of a daily quiz — 4–8 `probe` items past the edge, on
   planned concepts and harder takes on introduced ones, at rising difficulty. Probes never count for

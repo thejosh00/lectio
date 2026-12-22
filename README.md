@@ -87,7 +87,7 @@ lectio today                     # what is waiting: lessons, quizzes, reviews, r
 lectio lesson                    # read today's lesson in the terminal (or open the web app)
 lectio finish <lesson> --rate clear
 lectio quiz                      # take the quiz: answer, then s/t/g for how sure you were
-lectio practice                  # reviews that are due, now
+lectio practice                  # today's reviews, now
 lectio rate block <id> wrong --note "…"   |   lectio ask <block> "…"   |   lectio dispute <attempt>
 lectio progress                  # retention, same-day accuracy, calibration, what's working
 lectio notes [--history]         # what the tutor believes about how you learn; `notes edit` to correct it

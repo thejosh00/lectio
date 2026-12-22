@@ -10,6 +10,7 @@ import {APPROACHES, BLOCK_TYPES, PLANNED_BLOCK_TYPES} from '../blocks/index.ts';
 import {CAPTION_MAX, SECONDS_PER_LABEL, SECONDS_TO_LOOK} from '../blocks/types.ts';
 import {SECONDS_PER_QUESTION} from '../blocks/question.ts';
 import {ANSWER_SECONDS_MAX, CALIBRATION_ANSWERS, CALIBRATION_LESSONS, MIN_CALIBRATION_ANSWERS, MIN_CALIBRATION_LESSONS} from './estimate.ts';
+import {MIN_REVIEW_ROOM} from './reviewLoad.ts';
 import {PLANNED_QUESTION_TYPES, QUESTION_TYPES} from '../questions/index.ts';
 import {CAPTION_WORDS_MAX, FIGURE_ELEMENTS_MAX, MAX_COLORS, MIN_LABEL_PX, PHONE_FIGURE_WIDTH, ROW_NODES_MAX} from './figureLint.ts';
 import {FIGURE_PALETTE} from './palette.ts';
@@ -575,8 +576,12 @@ export function agentsDocument(options: ContractOptions): string {
     '   Otherwise choose new concepts whose prerequisites have recall ≥ 0.8. How many is the dose, raised week',
     '   by week while `throughput` cohorts keep their retention, lowered when they don\'t (0 on a day when',
     '   same-day accuracy is well under target or reviews are piling up). Every four weeks (`last_placement`),',
-    '   a frontier day: that day\'s quiz is `--kind placement`, probing past the edge. Then reviews: due concepts with the lowest recall',
-    `   first, recent misconceptions, anything rated \`confusing\`. Fit \`budget\`: about 60% lesson, 40% quiz.`,
+    '   a frontier day: that day\'s quiz is `--kind placement`, probing past the edge. Then reviews: from',
+    '   `review_load.today` (the due concepts that fit the day, already lowest recall first), recent misconceptions,',
+    '   anything rated `confusing`. With a fitted forgetting scale nearly everything can be `due` every day, so',
+    '   reviews piling up means `review_load.put_off` staying high day after day, not `due`. A shorter lesson',
+    '   leaves more room for reviews (`review_load.room`); the quiz\'s `new` questions use the same room.',
+    `   Fit \`budget\`: about 60% lesson, 40% quiz.`,
     '   Fit it at this learner\'s pace, not the generic one: `calibration` has the subject\'s `ratio` of active to',
     `   estimated seconds (the median over its last ${CALIBRATION_LESSONS} finished lessons, \`n\` of them; 1 and \`calibrated: false\` under ${MIN_CALIBRATION_LESSONS})`,
     `   and \`seconds_per_question\` (the median first try in its quizzes over the last ${CALIBRATION_ANSWERS}, \`question_n\`; ${SECONDS_PER_QUESTION} and`,
@@ -760,7 +765,8 @@ export function agentsDocument(options: ContractOptions): string {
     'A new subject\'s first quiz is `--kind placement`: `probe` items only, spread across the syllabus at rising',
     'difficulty. Probes never count toward memory or retention. A new daily quiz supersedes one from an earlier',
     'day still unstarted; a second submit for the same day changes nothing (`quiz revise` corrects it). Practice',
-    'quizzes are assembled by the app, not by you.',
+    'quizzes are assembled by the app, not by you: a question for each of today\'s reviews (`review_load.today`, in',
+    'that order), not for everything due. After them practice says the day\'s reviews are done.',
     '',
     '`predict` (0–1, on every item of a daily quiz) is your honest probability that the learner\'s first try',
     'scores 1. The app scores it against what happened, beside a formula (see the measures), and shows the learner',
@@ -785,7 +791,15 @@ export function agentsDocument(options: ContractOptions): string {
     '`exams` (checkups the learner finished since your last run, every question and answer), `last_placement`, `widget_errors`,',
     '`leans_on_lesson` (active questions whose prompt points back at their lesson — "the code above", "Same `img`" —',
     'so a review asks them without it, and practice skips them until rewritten; a submission that points back is refused; each with what it `leans_on`) and',
-    '`budget` with `calibration` (this learner\'s pace against the generic estimate).',
+    '`budget` with `calibration` (this learner\'s pace against the generic estimate), and `review_load`, the reviews',
+    'that fit today: `room` is the answers the day\'s minutes hold — `minutes_per_day` less the lesson at this',
+    'learner\'s pace (`lesson_minutes`; `lesson_from` is `written` for the lesson to read today, `share` for the 60%',
+    'share while today\'s lesson isn\'t written yet, `none` on a day without one), which leaves `minutes`, at',
+    `\`seconds_per_question\`, never under ${MIN_REVIEW_ROOM}. \`answered_today\` (first tries today in its quizzes and practice) and`,
+    '`waiting` (unanswered questions in a quiz waiting for the learner) use that room. `due` counts every due',
+    'concept: `today` is the keys of those that still fit, lowest recall first, and what practice offers; `in_quiz`',
+    'counts those a waiting quiz already asks; `put_off` counts the rest. `practice_days` is the last 7 days with',
+    'practice: `{day, answers, minutes}`.',
     'Then `regrade`, `feedback_since_last_run`, `unresolved_flags`,',
     '`unanswered_asks`, `chats_since_last_run` (the learner\'s chats with lectio\'s chat since your last run: what each was',
     'about, its `concepts`, the seconds the panel was open, and every message with any `reaction`; a reply marked `wrong`',
