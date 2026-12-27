@@ -154,11 +154,20 @@ export function answer(ctx: Ctx, input: AnswerInput): AnswerResult {
       gapHours(ctx, concepts, now),
       now,
     );
-  refreshMemory(ctx, concepts);
+  if (!inUnfinishedCheckup(ctx, quizId)) refreshMemory(ctx, concepts);
   ctx.event('attempt', id, {kind: 'answered', question_id: question.id, context, score: graded.score});
   if (quizId !== null) maybeFinishQuiz(ctx, quizId);
   const attempt = getAttempt(ctx, id)!;
   return {attempt, outcome: outcomeOf(ctx, attempt, question), quiz: quizStatus(ctx, quizId)};
+}
+
+/**
+ * Whether an answer belongs to a checkup that isn't finished. Such an answer changes no
+ * concept's memory and feeds the forgetting fit only once the checkup finishes
+ * (`maybeFinishQuiz`), and a refit stamps `fitted_at`, which the tutor reads (R57).
+ */
+function inUnfinishedCheckup(ctx: Ctx, quizId: string | null): boolean {
+  return quizId !== null && ctx.db.query("SELECT 1 FROM quizzes WHERE id = ? AND kind = 'exam' AND state != 'finished'").get(quizId) !== null;
 }
 
 function quizStatus(ctx: Ctx, quizId: string | null): AnswerResult['quiz'] {
@@ -192,7 +201,7 @@ export function dispute(ctx: Ctx, attempt: Attempt, note: string | undefined): A
   if (attempt.score === null || attempt.score >= 1) throw failed('only a miss can be disputed');
   ctx.db.query("UPDATE attempts SET score = 1, graded_by = 'disputed', misconception = NULL, part_misconceptions = NULL WHERE id = ?").run(attempt.id);
   addFeedback(ctx, {target: 'attempt', target_id: attempt.id, kind: 'dispute', note: note ?? ''});
-  refreshMemory(ctx, conceptIdsOf(ctx, question.id));
+  if (!inUnfinishedCheckup(ctx, attempt.quiz_id)) refreshMemory(ctx, conceptIdsOf(ctx, question.id));
   ctx.event('attempt', attempt.id, {kind: 'disputed', question_id: question.id});
   const updated = getAttempt(ctx, attempt.id)!;
   return {attempt: updated, outcome: outcomeOf(ctx, updated, question), quiz: quizStatus(ctx, attempt.quiz_id)};

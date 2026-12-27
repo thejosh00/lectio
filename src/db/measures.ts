@@ -207,16 +207,23 @@ export function predictionFacts(ctx: Ctx, subjectId?: string): Array<PredictionF
   });
 }
 
-/** Checkup answers, each with what the memory model expected for its concepts when the checkup was written (M12). */
+/**
+ * Finished checkups' answers, each with what the memory model expected for its concepts when
+ * the checkup was written (M12). An open checkup's answers count for nobody until it is
+ * finished, or the tutor could teach to the concept just missed (R57); one that expired half
+ * done never counts.
+ */
 export function examFacts(ctx: Ctx, subjectId?: string): ExamFact[] {
-  const facts = attemptFacts(ctx, {subjectId, exams: 'only'});
-  if (facts.length === 0) return [];
   const added = new Map(
-    (ctx.db.query("SELECT a.id, z.added FROM attempts a JOIN quizzes z ON z.id = a.quiz_id WHERE a.context = 'exam'").all() as Array<{id: string; added: string}>).map(r => [r.id, r.added]),
+    (
+      ctx.db.query("SELECT a.id, z.added FROM attempts a JOIN quizzes z ON z.id = a.quiz_id WHERE a.context = 'exam' AND z.state = 'finished'").all() as Array<{id: string; added: string}>
+    ).map(r => [r.id, r.added]),
   );
+  const facts = attemptFacts(ctx, {subjectId, exams: 'only'}).filter(f => added.has(f.id));
+  if (facts.length === 0) return [];
   const model = memoryModel(ctx, [...new Set(facts.flatMap(f => f.concepts))]);
   return facts.map(f => {
-    const recall = model(f.concepts, added.get(f.id) ?? f.at, f.day);
+    const recall = model(f.concepts, added.get(f.id)!, f.day);
     return {...f, expected: recall?.fitted ?? null, expected_default: recall?.plain ?? null};
   });
 }

@@ -7,12 +7,12 @@
 import {backupStatus} from '../db/backup.ts';
 import type {Database} from 'bun:sqlite';
 import type {Server} from 'bun';
-import {AppError, EXIT_NOT_FOUND, EXIT_USAGE} from '../core/errors.ts';
+import {AppError, EXIT_NOT_FOUND, EXIT_USAGE, refused} from '../core/errors.ts';
 import {nowIso} from '../core/time.ts';
 import {callerForSession, callerForToken, createSession, endSession, SESSION_LIFETIME_SECONDS, type Caller} from '../db/auth.ts';
 import {Ctx, type AppDeps} from '../db/context.ts';
 import {EventHub, eventsSince, isExamEvent, latestEventSeq, type StoredEvent} from '../db/events.ts';
-import {seesExams, roleOf} from '../core/permissions.ts';
+import {DEFAULT_READERS, roleOf, seesExams, whose} from '../core/permissions.ts';
 import {assetFile} from '../db/assets.ts';
 import {getSetting} from '../db/settings.ts';
 import {ensureMemoryFits} from '../db/memory.ts';
@@ -81,6 +81,11 @@ function callerOf(db: Database, request: Request, now: () => string): Caller | u
 const unauthorized = () =>
   errorResponse(new AppError('not signed in: send "Authorization: Bearer <token>" (see "lectio token"), or sign in from a browser', EXIT_USAGE, {}, 401));
 
+/** The refusal for a caller who may not read what the lessons are made of (their widgets and assets): the examiner, as for any read that doesn't name it (R57). */
+function refusedLessonRead(caller: Caller, path: string): Response | undefined {
+  return DEFAULT_READERS.includes(roleOf(caller.actor)) ? undefined : errorResponse(refused(`Reading ${path}`, whose(DEFAULT_READERS)));
+}
+
 /**
  * An asset's bytes, for an `<img>` in the web app (which sends the session cookie). The type is
  * the one sniffed when it was stored, the browser may not guess another, and the CSP keeps an
@@ -89,6 +94,8 @@ const unauthorized = () =>
 function serveAsset(deps: AppDeps, request: Request): Response {
   const caller = callerOf(deps.db, request, deps.now);
   if (caller === undefined) return unauthorized();
+  const no = refusedLessonRead(caller, '/assets/:id');
+  if (no !== undefined) return no;
   try {
     const {asset, path} = assetFile(new Ctx(deps, caller.actor), decodeURIComponent(new URL(request.url).pathname.slice('/assets/'.length)));
     return new Response(Bun.file(path), {
@@ -125,8 +132,9 @@ async function signIn(db: Database, request: Request, now: () => string): Promis
 /** `stillAllowed` is asked every `recheckMs`; once it says no, the stream says why and closes. */
 function eventStream(db: Database, hub: EventHub, request: Request, caller: Caller, stillAllowed: () => boolean, recheckMs: number): Response {
   const encoder = new TextEncoder();
-  // The tutor and the builder never hear about a checkup (M12).
-  const hidden = seesExams(roleOf(caller.actor)) ? () => false : (event: StoredEvent) => isExamEvent(db, event);
+  // The tutor and the builder never hear about a checkup (M12), and the examiner hears about nothing else (R57).
+  const role = roleOf(caller.actor);
+  const hidden = (event: StoredEvent) => (role === 'examiner' ? !isExamEvent(db, event) : !seesExams(role) && isExamEvent(db, event));
   const lastSeen = Number(request.headers.get('last-event-id') ?? new URL(request.url).searchParams.get('since') ?? NaN);
   let cleanup = () => {};
 
@@ -227,7 +235,8 @@ export function startServer(options: ServeOptions): RunningServer {
       }),
       '/w/:id': guard(request => {
         const caller = callerOf(db, request, now);
-        return caller === undefined ? unauthorized() : serveWidget(new Ctx(deps, caller.actor), request);
+        if (caller === undefined) return unauthorized();
+        return refusedLessonRead(caller, '/w/:id') ?? serveWidget(new Ctx(deps, caller.actor), request);
       }),
       '/api/events': guard(request => {
         const caller = callerOf(db, request, now);
