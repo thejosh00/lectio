@@ -31,6 +31,7 @@ import {VERSION} from './version.ts';
 const EXIT_REFUSED = 3;
 /** Said under a figure or widget check when Chrome had to run without its own sandbox (#11). */
 const NO_CHROME_SANDBOX = "  Chrome ran without its own sandbox: it couldn't start one inside this one";
+const HEADLESS_SHELL = "  drawn with chrome-headless-shell: full Chrome couldn't start here";
 
 const LOCAL_COMMANDS: Array<[string, string]> = [
   ['serve', 'start the server and the web app  [--host H] [--port N] [--dev]'],
@@ -260,10 +261,10 @@ async function runCommand(options: RunOptions): Promise<number> {
     }
     const [{figureCheck, figureCheckText}, {chromePath, realToolDeps}] = await Promise.all([import('./local/figure.ts'), import('./local/tools.ts')]);
     const check = await figureCheck(data, {chrome: chromePath(options.tools ?? realToolDeps(env)), out: flagValue(args, 'out')});
-    const {chromeSandbox} = await import('./local/chrome.ts');
+    const {chromeRan, chromeSandbox} = await import('./local/chrome.ts');
     const sandbox = chromeSandbox();
-    if (json) emitJson({...check, chrome_sandbox: sandbox});
-    else for (const line of [...figureCheckText(check), ...(sandbox === false ? [NO_CHROME_SANDBOX] : [])]) out(line);
+    if (json) emitJson({...check, chrome: chromeRan(), chrome_sandbox: sandbox});
+    else for (const line of [...figureCheckText(check), ...(sandbox === false ? [NO_CHROME_SANDBOX] : []), ...(chromeRan() === 'headless-shell' ? [HEADLESS_SHELL] : [])]) out(line);
     return check.ok ? EXIT_OK : EXIT_USAGE;
   }
 
@@ -283,10 +284,10 @@ async function runCommand(options: RunOptions): Promise<number> {
     const height = flagValue(args, 'height') === undefined ? undefined : Number(flagValue(args, 'height'));
     const [{widgetCheck, widgetCheckText}, {chromePath, realToolDeps}] = await Promise.all([import('./local/widget.ts'), import('./local/tools.ts')]);
     const check = await widgetCheck(html, {libs: list('libs'), frames: frames.length === 0 ? [0] : frames, kind: flagValue(args, 'kind'), height, chrome: chromePath(options.tools ?? realToolDeps(env)), out: flagValue(args, 'out')});
-    const {chromeSandbox} = await import('./local/chrome.ts');
+    const {chromeRan, chromeSandbox} = await import('./local/chrome.ts');
     const sandbox = chromeSandbox();
-    if (json) emitJson({...check, chrome_sandbox: sandbox});
-    else for (const line of [...widgetCheckText(check), ...(sandbox === false ? [NO_CHROME_SANDBOX] : [])]) out(line);
+    if (json) emitJson({...check, chrome: chromeRan(), chrome_sandbox: sandbox});
+    else for (const line of [...widgetCheckText(check), ...(sandbox === false ? [NO_CHROME_SANDBOX] : []), ...(chromeRan() === 'headless-shell' ? [HEADLESS_SHELL] : [])]) out(line);
     return check.ok ? EXIT_OK : EXIT_USAGE;
   }
 

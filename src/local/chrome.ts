@@ -12,10 +12,16 @@
  * every launch after it in this process goes straight there; `LECTIO_CHROME_NO_SANDBOX=1` asks
  * for it from the start. Chrome's own sandbox is never turned off while it works. The pages are
  * lectio's own, served on 127.0.0.1, and Chrome still runs inside whatever sandbox the caller is in.
+ *
+ * An enforcing sandbox can also refuse the macOS service full Chrome registers with at start
+ * (launchservicesd), and then it aborts with or without `--no-sandbox` (#14). chrome-headless-shell
+ * doesn't need that service, so when full Chrome dies at start both ways, the launch goes to the
+ * shell, and so does every later one in this process. Never downloaded from here.
  */
 import {mkdtempSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {basename, join} from 'node:path';
+import {headlessShell, SHELL_NAME} from './tools.ts';
 
 /** How long a page may take to settle, in virtual milliseconds. */
 const BUDGET_MS = 8000;
@@ -32,10 +38,28 @@ export function chromeSandbox(): boolean | null {
   return process.env['LECTIO_CHROME_NO_SANDBOX'] === '1' ? false : ownSandbox;
 }
 
-/** Forget what a launch showed (for tests). */
-export function resetChromeSandbox(): void {
-  ownSandbox = null;
+/** chrome-headless-shell's path, once full Chrome has died at start with and without its sandbox. */
+let shell: string | null = null;
+/** Whether a one-shot launch has worked here, so a DevTools launch the same way will too. */
+let launched = false;
+/** The browser that last worked. */
+let ran: string | null = null;
+
+/** What the checks report as `chrome`: which browser ran, or null when none did. */
+export function chromeRan(): 'chrome' | 'headless-shell' | null {
+  if (ran === null) return null;
+  return basename(ran) === SHELL_NAME ? 'headless-shell' : 'chrome';
 }
+
+/** Forget what the launches showed (for tests). */
+export function resetChrome(): void {
+  ownSandbox = null;
+  shell = null;
+  launched = false;
+  ran = null;
+}
+
+const NO_SHELL = `${SHELL_NAME}, which can run where full Chrome can't, isn't installed: bunx playwright install chromium-headless-shell`;
 
 const sandboxFlags = (): string[] => (chromeSandbox() === false ? ['--no-sandbox'] : []);
 
@@ -62,9 +86,10 @@ export async function withPages<T>(route: (path: string, origin: string) => Resp
 
 async function chrome(path: string, flags: string[], url: string): Promise<string> {
   for (;;) {
+    const browser = shell ?? path;
     const profile = mkdtempSync(join(tmpdir(), 'lectio-chrome-'));
     try {
-      const proc = Bun.spawn([path, ...BASE_FLAGS, ...sandboxFlags(), `--user-data-dir=${profile}`, `--virtual-time-budget=${BUDGET_MS}`, ...flags, url], {
+      const proc = Bun.spawn([browser, ...BASE_FLAGS, ...sandboxFlags(), `--user-data-dir=${profile}`, `--virtual-time-budget=${BUDGET_MS}`, ...flags, url], {
         stdout: 'pipe',
         stderr: 'pipe',
       });
@@ -72,15 +97,24 @@ async function chrome(path: string, flags: string[], url: string): Promise<strin
       const code = await proc.exited;
       if (code === 0 && proc.signalCode === null) {
         if (ownSandbox === null) ownSandbox = true;
+        launched = true;
+        ran = browser;
         return out;
       }
       // Died before doing anything, the way Chrome does inside another sandbox: once more without its own.
-      if (out === '' && chromeSandbox() !== false && sandboxRefused(code, proc.signalCode, err)) {
+      const diedAtStart = out === '' && sandboxRefused(code, proc.signalCode, err);
+      if (diedAtStart && chromeSandbox() !== false) {
         ownSandbox = false;
         continue;
       }
+      // And without its own too: full Chrome can't run here at all, but the shell may.
+      const canUseShell = diedAtStart && basename(browser) !== SHELL_NAME;
+      if (canUseShell) {
+        shell = headlessShell(process.env);
+        if (shell !== null) continue;
+      }
       const last = err.trim().split('\n').filter(line => line.trim() !== '').at(-1);
-      throw new Error(`Chrome exited with ${proc.exitCode ?? proc.signalCode}${last === undefined ? '' : `: ${last.slice(0, 300)}`}`);
+      throw new Error(`Chrome exited with ${proc.exitCode ?? proc.signalCode}${last === undefined ? '' : `: ${last.slice(0, 300)}`}${canUseShell ? `. ${NO_SHELL}` : ''}`);
     } finally {
       rmSync(profile, {recursive: true, force: true});
     }
@@ -116,10 +150,10 @@ export async function inPage<T>(
   options: {cookies?: Array<{name: string; value: string}>} = {},
 ): Promise<T> {
   // Over DevTools, Chrome's own process starts even where its helpers can't, and the page just
-  // never answers; so a one-shot launch finds out first whether its sandbox works here.
-  if (chromeSandbox() === null) await chrome(chromePath, ['--dump-dom'], 'about:blank');
+  // never answers; so a one-shot launch finds out first how Chrome runs here, if it does at all.
+  if (!launched) await chrome(chromePath, ['--dump-dom'], 'about:blank');
   const profile = mkdtempSync(join(tmpdir(), 'lectio-chrome-'));
-  const proc = Bun.spawn([chromePath, ...BASE_FLAGS, ...sandboxFlags(), '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], {
+  const proc = Bun.spawn([shell ?? chromePath, ...BASE_FLAGS, ...sandboxFlags(), '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], {
     stdout: 'ignore',
     stderr: 'ignore',
   });
