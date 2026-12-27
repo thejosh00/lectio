@@ -102,6 +102,57 @@ describe('anticipated wrong numbers', () => {
   });
 });
 
+describe('anticipated wrong blanks (#13)', () => {
+  async function shiftCheck() {
+    const subject = await rustSubject(lc);
+    const cloze = {
+      ref: 'q1',
+      type: 'cloze',
+      aim: 'apply',
+      difficulty: 2,
+      concepts: ['ownership'],
+      prompt: 'The dot is `img[80, 200]`.',
+      body: {
+        text: '1. x = {{x}}\n\n2. y = {{y}}\n\n3. rows = {{rows}}',
+        blanks: {
+          x: {accept: ['200'], wrong: [{answer: '80', misconception: 'xy-for-row-col', why: 'x is the column.'}]},
+          y: {accept: ['80'], wrong: [{answer: '200', misconception: 'xy-for-row-col', why: 'y is the row.'}]},
+          rows: {accept: ['480'], wrong: [{answer: '640', misconception: 'size-is-rows-first'}]},
+        },
+      },
+      explanation: 'The row comes first in an index.',
+    };
+    const lesson = await submitLesson(lc, subject, await startRun(lc), ownershipLesson({questions: [cloze]}));
+    expect(lesson.code).toBe(0);
+    return {lessonId: lesson.json.lesson.id as string, question: lesson.json.question_ids.q1 as string};
+  }
+  const report = async () => (await lc.j(['context'], TUTOR)).json.subjects[0];
+
+  test('each matched blank records its tag and shows its why; the context says which, and counts a tag once an answer', async () => {
+    const {lessonId, question} = await shiftCheck();
+    const crossed = await answerQ(lc, {question, lesson: lessonId, answer: {x: '80', y: '200', rows: '640'}});
+    const tags = {x: 'xy-for-row-col', y: 'xy-for-row-col', rows: 'size-is-rows-first'};
+    expect(crossed.attempt).toMatchObject({score: 0, misconception: 'xy-for-row-col', part_misconceptions: tags});
+    expect(crossed.outcome).toMatchObject({why: null, part_whys: {x: 'x is the column.', y: 'y is the row.'}, part_misconceptions: tags, disputable: true});
+    const unforeseen = await answerQ(lc, {question, lesson: lessonId, answer: {x: '200', y: '81', rows: '480'}});
+    expect(unforeseen.attempt).toMatchObject({misconception: null, part_misconceptions: null});
+    expect(unforeseen.attempt.score).toBeCloseTo(2 / 3);
+    expect(unforeseen.outcome).toMatchObject({part_whys: null});
+    const s = await report();
+    expect(s.attempts_since_last_run.map((a: {part_misconceptions: unknown}) => a.part_misconceptions)).toEqual([tags, null]);
+    expect(s.measures.misconceptions.map((m: {tag: string; count: number}) => [m.tag, m.count]).sort()).toEqual([['size-is-rows-first', 1], ['xy-for-row-col', 1]]);
+  });
+
+  test('disputing the answer drops every tag and why', async () => {
+    const {lessonId, question} = await shiftCheck();
+    const crossed = await answerQ(lc, {question, lesson: lessonId, answer: {x: '80', y: '200', rows: '640'}});
+    const disputed = await lc.j(['dispute', crossed.attempt.id]);
+    expect(disputed.json.attempt).toMatchObject({score: 1, misconception: null, part_misconceptions: null});
+    expect(disputed.json.outcome).toMatchObject({part_whys: null, part_misconceptions: null});
+    expect((await report()).measures.misconceptions).toEqual([]);
+  });
+});
+
 describe('no stacking', () => {
   test('a second lesson is refused while one is unfinished, and allowed once it is', async () => {
     const subject = await rustSubject(lc);

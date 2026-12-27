@@ -406,6 +406,10 @@ const MIGRATIONS: string[] = [
     fitted_at        TEXT NOT NULL
   );
   `,
+  `
+  -- #13: which cloze blank showed which wrong idea, as JSON {blank: tag}. misconception keeps the first.
+  ALTER TABLE attempts ADD COLUMN part_misconceptions TEXT;
+  `,
 ];
 
 export interface OpenOptions {

@@ -55,6 +55,7 @@ interface AttemptJoin {
   hints_used: number;
   seconds: number;
   misconception: string | null;
+  part_misconceptions: string | null;
   gap_hours: number | null;
   counts_for_memory: number;
   void: number;
@@ -85,7 +86,7 @@ export function attemptFacts(ctx: Ctx, filter: {subjectId?: string; since?: stri
   const rows = ctx.db
     .query(
       `SELECT a.id, a.question_id, q.type AS question_type, q.aim, q.figure IS NOT NULL AS figure, a.context, a.role, a.attempt_no, a.score, a.confidence, a.hints_used, a.seconds,
-         a.misconception, a.gap_hours, a.counts_for_memory, a.void, a.at, a.answer
+         a.misconception, a.part_misconceptions, a.gap_hours, a.counts_for_memory, a.void, a.at, a.answer
        FROM attempts a JOIN questions q ON q.id = a.question_id ${where.length === 0 ? '' : `WHERE ${where.join(' AND ')}`} ORDER BY a.at`,
     )
     .all(...params) as AttemptJoin[];
@@ -100,6 +101,7 @@ export function attemptFacts(ctx: Ctx, filter: {subjectId?: string; since?: stri
     counts_for_memory: row.counts_for_memory === 1,
     void: row.void === 1,
     day: ctx.dayOf(row.at),
+    part_misconceptions: parseJson<Record<string, string> | null>(row.part_misconceptions, null),
     answer: parseJson<unknown>(row.answer, null),
   }));
 }

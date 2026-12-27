@@ -30,6 +30,8 @@ export interface AttemptFact {
   hints_used: number;
   seconds: number;
   misconception: string | null;
+  /** Blank → tag, when a cloze's blanks each showed one (#13). */
+  part_misconceptions?: Record<string, string> | null;
   gap_hours: number | null;
   counts_for_memory: boolean;
   void: boolean;
@@ -133,16 +135,21 @@ export interface MisconceptionCount {
   concepts: string[];
 }
 
-/** Tag → count, last seen, concepts, over the attempts given (the caller picks the window). */
+/** The wrong ideas one answer showed, each once: two blanks crossed by one slip are one sighting of it. */
+const tagsOf = (a: AttemptFact) => [...new Set([...(a.misconception === null ? [] : [a.misconception]), ...Object.values(a.part_misconceptions ?? {})])];
+
+/** Tag → count of answers that showed it, last seen, concepts, over the attempts given (the caller picks the window). */
 export function misconceptions(attempts: readonly AttemptFact[]): MisconceptionCount[] {
   const tags = new Map<string, MisconceptionCount>();
   for (const a of attempts) {
-    if (a.misconception === null || a.void) continue;
-    const entry = tags.get(a.misconception) ?? {tag: a.misconception, count: 0, last_seen: a.at, concepts: []};
-    entry.count++;
-    if (a.at > entry.last_seen) entry.last_seen = a.at;
-    for (const c of a.concepts) if (!entry.concepts.includes(c)) entry.concepts.push(c);
-    tags.set(a.misconception, entry);
+    if (a.void) continue;
+    for (const tag of tagsOf(a)) {
+      const entry = tags.get(tag) ?? {tag, count: 0, last_seen: a.at, concepts: []};
+      entry.count++;
+      if (a.at > entry.last_seen) entry.last_seen = a.at;
+      for (const c of a.concepts) if (!entry.concepts.includes(c)) entry.concepts.push(c);
+      tags.set(tag, entry);
+    }
   }
   return [...tags.values()].sort((a, b) => b.count - a.count || b.last_seen.localeCompare(a.last_seen));
 }

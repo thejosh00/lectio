@@ -191,6 +191,52 @@ describe('short text', () => {
 });
 
 describe('cloze', () => {
+  const lines = {
+    text: 'x = {{x}}, y = {{y}}, sum = {{s}}',
+    blanks: {
+      x: {accept: ['200'], wrong: [{answer: '80', misconception: 'xy-for-row-col', why: 'x is the column.'}]},
+      y: {accept: ['80'], wrong: [{answer: '200', misconception: 'xy-for-row-col'}, {regex: '\\d{4}', why: 'Far too big.'}]},
+      s: {accept: ['280']},
+    },
+  };
+  test('a wrong blank that matches an anticipated answer says which idea it showed, and the score stays the share right (#13)', () => {
+    expect(check('cloze', lines, {x: ' 80. ', y: '200', s: '280'})).toMatchObject({
+      score: 1 / 3,
+      misconception: 'xy-for-row-col',
+      why: null,
+      detail: {x: false, y: false, s: true},
+      parts: {x: {misconception: 'xy-for-row-col', why: 'x is the column.'}, y: {misconception: 'xy-for-row-col', why: null}},
+    });
+    // A pattern matches the whole answer; one with only a why records no tag.
+    expect(check('cloze', lines, {x: '200', y: '2000', s: '280'})).toMatchObject({misconception: null, parts: {y: {misconception: null, why: 'Far too big.'}}});
+    // Unforeseen, empty, right, or right in another blank: nothing.
+    expect(check('cloze', lines, {x: '7', y: '', s: '80'})).toMatchObject({score: 0, misconception: null, parts: null});
+    expect(check('cloze', lines, {x: '200', y: '80', s: '280'})).toMatchObject({score: 1, misconception: null, parts: null});
+  });
+  test('each anticipated answer is one the blank refuses, says something, and is an answer or a pattern', () => {
+    const wrong = (list: unknown, blank: Record<string, unknown> = {accept: ['Owner'], regex: ['own.*']}) => issues('cloze', {text: 'The {{1}}.', blanks: {'1': {...blank, wrong: list}}});
+    const at = 'body.blanks["1"].wrong';
+    expect(wrong([{answer: ' owner.', why: 'a'}])).toEqual([`${at}[0].answer: is graded right: an anticipated wrong answer must be one the blank does not accept`]);
+    expect(wrong([{answer: 'owning', why: 'a'}])).toEqual([`${at}[0].answer: is graded right: an anticipated wrong answer must be one the blank does not accept`]);
+    expect(wrong([{answer: 'owner', why: 'case matters here'}], {accept: ['Owner'], case_sensitive: true})).toEqual([]);
+    expect(wrong([{answer: 'heap'}])).toEqual([`${at}[0]: says nothing: give it a misconception, a why, or both`]);
+    expect(wrong([{answer: 'heap', why: 'a'}, {answer: 'Heap', why: 'b'}])).toEqual([`${at}[1].answer: "Heap" is listed twice`]);
+    expect(wrong([{why: 'a'}, {answer: 'heap', regex: 'h.*', why: 'a'}])).toEqual([`${at}[0]: needs an answer or a regex, one of them`, `${at}[1]: needs an answer or a regex, one of them`]);
+    expect(wrong([{regex: '(', why: 'a'}])[0]).toStartWith(`${at}[0].regex: is not a valid pattern`);
+    expect(wrong([{answer: '.', why: 'a'}])).toEqual([`${at}[0].answer: is empty once normalised`]);
+    expect(wrong([{answer: 'heap', misconception: 'On Heap', tag: 'x'}])).toEqual([
+      `${at}[0].tag: is not a field here; expected answer, regex, misconception, why`,
+      `${at}[0].misconception: must be a lowercase slug like wrap-at-255`,
+    ]);
+  });
+  test('the learner sees none of it before or in the key, and a blank without it keeps its shape', () => {
+    const t = questionType('cloze')!;
+    const parsed = t.validate(lines, 'body');
+    if (!parsed.ok) throw new Error('should be valid');
+    expect(JSON.stringify([t.learnerBody(parsed.value), t.reveal(parsed.value), t.plainText(parsed.value), t.answerText(parsed.value)])).not.toMatch(/wrong|misconception|xy-for|column|big/);
+    const empty = t.validate({text: '{{1}}', blanks: {'1': {accept: ['a'], wrong: []}}}, 'body');
+    expect(empty.ok && empty.value).toEqual({text: '{{1}}', blanks: {'1': {accept: ['a'], regex: [], case_sensitive: false}}});
+  });
   const body = {text: 'The {{1}} owns it until it is {{2}}.', blanks: {'1': {accept: ['owner']}, '2': {accept: ['dropped'], regex: ['freed']}}};
   test('the share of blanks right, with per-blank detail', () => {
     expect(check('cloze', body, {'1': 'Owner', '2': 'freed'})).toMatchObject({score: 1, detail: {'1': true, '2': true}});

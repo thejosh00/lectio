@@ -26,6 +26,7 @@ interface Outcome {
   needs_self_grade: boolean;
   disputable: boolean;
   why: string | null;
+  part_whys: Record<string, string> | null;
   key: Record<string, unknown>;
   answer_text: string;
   explanation: string;
@@ -172,6 +173,7 @@ function showOutcome(io: CommandIO, outcome: Outcome): void {
   else if (outcome.score > 0) io.out(`  ~ partly right (${percent(outcome.score)}). The answer: ${outcome.answer_text}`);
   else io.out(`  ✗ not quite. The answer: ${outcome.answer_text}`);
   if (outcome.why !== null) io.out(`  why not that one: ${outcome.why}`);
+  for (const [blank, why] of Object.entries(outcome.part_whys ?? {})) io.out(`  [${blank}] why not: ${why}`);
   io.out(`  ${outcome.explanation.split('\n').join('\n  ')}`);
   for (const line of predictionLine(outcome)) io.out(line);
 }

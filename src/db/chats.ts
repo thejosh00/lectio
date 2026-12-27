@@ -258,7 +258,7 @@ function chatQuestion(ctx: Ctx, attempt: Attempt): ChatQuestion {
     score: attempt.score,
     key: reveal.answer_text,
     explanation: reveal.explanation,
-    why: outcome.why ?? null,
+    why: outcome.why ?? (outcome.part_whys === null ? null : Object.entries(outcome.part_whys).map(([blank, why]) => `(blank ${blank}) ${why}`).join(' ')),
   };
 }
 

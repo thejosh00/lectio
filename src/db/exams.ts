@@ -222,7 +222,7 @@ export interface ExamResult {
   day: string;
   finished: string | null;
   score: number | null;
-  items: Array<{question_id: string; type: string; aim: string; prompt: string; concepts: string[]; answer: unknown; score: number | null; confidence: string; misconception: string | null; seconds: number}>;
+  items: Array<{question_id: string; type: string; aim: string; prompt: string; concepts: string[]; answer: unknown; score: number | null; confidence: string; misconception: string | null; part_misconceptions: Record<string, string> | null; seconds: number}>;
 }
 
 /** Finished checkups of a subject since `since`: what the tutor sees, once there is nothing left to give away. */
@@ -230,12 +230,13 @@ export function examResults(ctx: Ctx, subjectId: string, since: string): ExamRes
   const quizzes = ctx.db.query("SELECT * FROM quizzes WHERE subject_id = ? AND kind = 'exam' AND state = 'finished' AND finished >= ? ORDER BY day").all(subjectId, since) as Quiz[];
   return quizzes.map(quiz => {
     const attempts = new Map(
-      (ctx.db.query('SELECT question_id, answer, score, confidence, misconception, seconds FROM attempts WHERE quiz_id = ? AND attempt_no = 1').all(quiz.id) as Array<{
+      (ctx.db.query('SELECT question_id, answer, score, confidence, misconception, part_misconceptions, seconds FROM attempts WHERE quiz_id = ? AND attempt_no = 1').all(quiz.id) as Array<{
         question_id: string;
         answer: string;
         score: number | null;
         confidence: string;
         misconception: string | null;
+        part_misconceptions: string | null;
         seconds: number;
       }>).map(a => [a.question_id, a]),
     );
@@ -257,6 +258,7 @@ export function examResults(ctx: Ctx, subjectId: string, since: string): ExamRes
           score: attempt?.score ?? null,
           confidence: attempt?.confidence ?? '',
           misconception: attempt?.misconception ?? null,
+          part_misconceptions: parseJson<Record<string, string> | null>(attempt?.part_misconceptions ?? null, null),
           seconds: attempt?.seconds ?? 0,
         };
       }),

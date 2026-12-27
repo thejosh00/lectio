@@ -4,7 +4,7 @@
  */
 import {normalizeAnswer, parseNumber, patternProblem, textMatches} from '../core/normalize.ts';
 import {Node, SLUG, result} from '../core/validate.ts';
-import {graded, PART_ID, PART_ID_MESSAGE, type QuestionType} from './types.ts';
+import {graded, PART_ID, PART_ID_MESSAGE, type Anticipated, type QuestionType} from './types.ts';
 
 export interface NumericBody {
   answer: number;
@@ -16,11 +16,9 @@ export interface NumericBody {
 }
 
 /** An anticipated wrong answer: within its tolerance (read like the key's), it records the tag. */
-export interface NumericWrong {
+export interface NumericWrong extends Anticipated {
   answer: number;
   tolerance: number;
-  misconception: string | null;
-  why: string | null;
 }
 
 export interface Accepting {
@@ -31,9 +29,30 @@ export interface Accepting {
 
 export type ShortTextBody = Accepting;
 
+export interface ClozeBlank extends Accepting {
+  /** Wrong answers the tutor saw coming for this blank (#13). Absent when none. */
+  wrong?: BlankWrong[];
+}
+
+/** An anticipated wrong answer for a blank: one answer, or a pattern, compared the way the blank's key is. */
+export interface BlankWrong extends Anticipated {
+  answer: string | null;
+  regex: string | null;
+}
+
 export interface ClozeBody {
   text: string;
-  blanks: Record<string, Accepting>;
+  blanks: Record<string, ClozeBlank>;
+}
+
+/** A whole-answer pattern that compiles. */
+function readPattern(node: Node): string | undefined {
+  const pattern = node.string({max: 200});
+  if (pattern === undefined) return undefined;
+  const problem = patternProblem(pattern);
+  if (problem === undefined) return pattern;
+  node.fail(`is not a valid pattern: ${problem}`);
+  return undefined;
 }
 
 function readAccepting(node: Node, allowed: readonly string[]): Accepting | undefined {
@@ -42,11 +61,8 @@ function readAccepting(node: Node, allowed: readonly string[]): Accepting | unde
   const patterns = node.get('regex').optionalArray({max: 10});
   const regex: string[] = [];
   for (const p of patterns) {
-    const pattern = p.string({max: 200});
-    if (pattern === undefined) continue;
-    const problem = patternProblem(pattern);
-    if (problem !== undefined) p.fail(`is not a valid pattern: ${problem}`);
-    else regex.push(pattern);
+    const pattern = readPattern(p);
+    if (pattern !== undefined) regex.push(pattern);
   }
   const caseSensitive = node.get('case_sensitive').optionalBoolean() ?? false;
   if (accept !== undefined) {
@@ -64,6 +80,42 @@ function withinTolerance(value: number, target: number, tolerance: number, relat
   return Math.abs(value - target) <= allowed + 1e-9 * Math.max(1, Math.abs(target));
 }
 
+/** The tag and the why of an anticipated wrong answer; `given` is the item's object, when it is one. */
+function readAnticipated(item: Node, given: Record<string, unknown> | undefined): Anticipated {
+  const misconception = item.get('misconception').optionalString({max: 48, pattern: SLUG, patternMessage: 'must be a lowercase slug like wrap-at-255'});
+  const why = item.get('why').optionalString({max: 1000})?.trim() || undefined;
+  if (given !== undefined && given['misconception'] === undefined && why === undefined) item.fail('says nothing: give it a misconception, a why, or both');
+  return {misconception: misconception ?? null, why: why ?? null};
+}
+
+/** A blank's `wrong`: each an answer or a pattern, not one the key accepts, and saying something. */
+function readBlankWrong(node: Node, key: Accepting | undefined): BlankWrong[] {
+  const out: BlankWrong[] = [];
+  const caseSensitive = key?.case_sensitive ?? false;
+  for (const item of node.optionalArray({max: 10})) {
+    const o = item.object(['answer', 'regex', 'misconception', 'why']);
+    const says = readAnticipated(item, o);
+    if (o === undefined) continue;
+    if ((o['answer'] === undefined) === (o['regex'] === undefined)) {
+      item.fail('needs an answer or a regex, one of them');
+      continue;
+    }
+    if (o['regex'] !== undefined) {
+      const regex = readPattern(item.get('regex'));
+      if (regex !== undefined) out.push({answer: null, regex, ...says});
+      continue;
+    }
+    const answer = item.get('answer').string({max: 200});
+    if (answer === undefined) continue;
+    const normal = normalizeAnswer(answer, caseSensitive);
+    if (normal === '') item.get('answer').fail('is empty once normalised');
+    else if (key !== undefined && textMatches(answer, key.accept, key.regex, caseSensitive)) item.get('answer').fail('is graded right: an anticipated wrong answer must be one the blank does not accept');
+    else if (out.some(w => w.answer !== null && normalizeAnswer(w.answer, caseSensitive) === normal)) item.get('answer').fail(`"${answer}" is listed twice`);
+    out.push({answer, regex: null, ...says});
+  }
+  return out;
+}
+
 /** `wrong`: anticipated wrong answers, each outside the key and saying something. */
 function readWrong(node: Node, relative: boolean, key: {answer: number; tolerance: number; relative: boolean} | undefined): NumericWrong[] {
   const out: NumericWrong[] = [];
@@ -71,14 +123,12 @@ function readWrong(node: Node, relative: boolean, key: {answer: number; toleranc
     const o = item.object(['answer', 'tolerance', 'misconception', 'why']);
     const answer = item.get('answer').number();
     const tolerance = item.get('tolerance').optionalNumber({min: 0}) ?? 0;
-    const misconception = item.get('misconception').optionalString({max: 48, pattern: SLUG, patternMessage: 'must be a lowercase slug like wrap-at-255'});
-    const why = item.get('why').optionalString({max: 1000})?.trim() || undefined;
     if (relative && tolerance >= 1) item.get('tolerance').fail(RELATIVE_MESSAGE);
-    if (o !== undefined && o['misconception'] === undefined && why === undefined) item.fail('says nothing: give it a misconception, a why, or both');
+    const says = readAnticipated(item, o);
     if (answer === undefined) continue;
     if (key !== undefined && withinTolerance(answer, key.answer, key.tolerance, key.relative)) item.get('answer').fail('is graded right: an anticipated wrong answer must be outside the answer\'s tolerance');
     if (out.some(w => w.answer === answer)) item.get('answer').fail(`${answer} is listed twice`);
-    out.push({answer, tolerance, misconception: misconception ?? null, why: why ?? null});
+    out.push({answer, tolerance, ...says});
   }
   return out;
 }
@@ -162,7 +212,7 @@ export const cloze: QuestionType<ClozeBody, Record<string, string>> = {
   milestone: 'M2',
   gradedBy: 'app',
   disputable: true,
-  shape: '{text: "The {{1}} owns it until it is {{2}}.", blanks: {"1": {accept, regex?, case_sensitive?}, "2": {…}}}',
+  shape: '{text: "The {{1}} owns it until it is {{2}}.", blanks: {"1": {accept, regex?, case_sensitive?, wrong?: [{answer | regex, misconception?, why?}]}, "2": {…}}}',
   answerShape: '{"1": "<text>", "2": "<text>"}',
   validate(body, path) {
     const node = Node.root(body, path);
@@ -173,12 +223,13 @@ export const cloze: QuestionType<ClozeBody, Record<string, string>> = {
     const named = text === undefined ? [] : blanksIn(text);
     if (text !== undefined && named.length === 0) node.get('text').fail('has no blanks: mark each with {{1}}, {{2}}…');
     if (new Set(named).size !== named.length) node.get('text').fail('uses a blank twice');
-    const blanks: Record<string, Accepting> = {};
+    const blanks: Record<string, ClozeBlank> = {};
     for (const key of Object.keys(blanksObject ?? {})) {
       if (!PART_ID.test(key)) blanksNode.get(key).fail(PART_ID_MESSAGE);
       if (!named.includes(key)) blanksNode.get(key).fail(`is not a blank in the text ({{${key}}})`);
-      const accepting = readAccepting(blanksNode.get(key), ['accept', 'regex', 'case_sensitive']);
-      if (accepting !== undefined) blanks[key] = accepting;
+      const accepting = readAccepting(blanksNode.get(key), ['accept', 'regex', 'case_sensitive', 'wrong']);
+      const wrong = readBlankWrong(blanksNode.get(key).get('wrong'), accepting);
+      if (accepting !== undefined) blanks[key] = wrong.length === 0 ? accepting : {...accepting, wrong};
     }
     for (const key of named) if (blanksObject !== undefined && !Object.hasOwn(blanksObject, key)) blanksNode.fail(`has nothing for {{${key}}}`);
     return result(node.issues, o && text !== undefined && blanksObject !== undefined ? {text, blanks} : undefined);
@@ -200,7 +251,19 @@ export const cloze: QuestionType<ClozeBody, Record<string, string>> = {
   grade(body, answer) {
     const keys = blanksIn(body.text);
     const detail = Object.fromEntries(keys.map(k => [k, textMatches(answer[k] ?? '', body.blanks[k]!.accept, body.blanks[k]!.regex, body.blanks[k]!.case_sensitive)]));
-    return graded(keys.filter(k => detail[k]).length / keys.length, {detail});
+    // Each wrong blank against the answers foreseen for it, first match first. The score is the same either way.
+    const parts: Record<string, Anticipated> = {};
+    for (const k of keys.filter(key => !detail[key])) {
+      const blank = body.blanks[k]!;
+      const match = blank.wrong?.find(w => textMatches(answer[k] ?? '', w.answer === null ? [] : [w.answer], w.regex === null ? [] : [w.regex], blank.case_sensitive));
+      if (match !== undefined) parts[k] = {misconception: match.misconception, why: match.why};
+    }
+    const matched = Object.values(parts);
+    return graded(keys.filter(k => detail[k]).length / keys.length, {
+      detail,
+      misconception: matched.find(m => m.misconception !== null)?.misconception ?? null,
+      parts: matched.length === 0 ? null : parts,
+    });
   },
   plainText: body => `  ${body.text.replace(BLANK, (_, k: string) => `[${k}: ____]`)}`,
   answerText: body => body.text.replace(BLANK, (_, k: string) => `[${body.blanks[k]?.accept[0] ?? '?'}]`),

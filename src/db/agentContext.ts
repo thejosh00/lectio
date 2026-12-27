@@ -135,6 +135,8 @@ function subjectContext(ctx: Ctx, subject: Subject, since: string, contextSince:
         hints_used: a.hints_used,
         seconds: a.seconds,
         misconception: a.misconception,
+        // Which cloze blank showed which wrong idea (#13); `misconception` is the first of them.
+        part_misconceptions: a.part_misconceptions ?? null,
         gap_hours: a.gap_hours,
         counts_for_memory: a.counts_for_memory,
         attempt_no: a.attempt_no,

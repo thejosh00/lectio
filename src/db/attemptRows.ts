@@ -5,12 +5,14 @@
 import type {Figure} from '../blocks/picture.ts';
 import type {Attempt, Question} from '../core/types.ts';
 import {questionType} from '../questions/index.ts';
+import type {Anticipated, GradeResult} from '../questions/types.ts';
 import {parseJson, type Ctx} from './context.ts';
 import {revealOf} from './questions.ts';
 
-export interface AttemptRow extends Omit<Attempt, 'answer' | 'shown_order' | 'counts_for_memory' | 'void'> {
+export interface AttemptRow extends Omit<Attempt, 'answer' | 'shown_order' | 'part_misconceptions' | 'counts_for_memory' | 'void'> {
   answer: string;
   shown_order: string | null;
+  part_misconceptions: string | null;
   counts_for_memory: number;
   void: number;
 }
@@ -19,6 +21,7 @@ export const attemptFromRow = (row: AttemptRow): Attempt => ({
   ...row,
   answer: parseJson<unknown>(row.answer, null),
   shown_order: parseJson<string[] | null>(row.shown_order, null),
+  part_misconceptions: parseJson<Record<string, string> | null>(row.part_misconceptions, null),
   counts_for_memory: row.counts_for_memory === 1,
   void: row.void === 1,
 });
@@ -45,6 +48,9 @@ export interface Outcome {
   misconception: string | null;
   why: string | null;
   detail: Record<string, boolean> | null;
+  /** Blank → tag and blank → why, for the wrong cloze blanks the tutor saw coming (#13). Null when none. */
+  part_misconceptions: Record<string, string> | null;
+  part_whys: Record<string, string> | null;
   key: Record<string, unknown>;
   answer_text: string;
   explanation: string;
@@ -66,16 +72,24 @@ export function predictionFor(ctx: Ctx, attempt: Pick<Attempt, 'quiz_id' | 'ques
   return row?.predicted ?? null;
 }
 
+/** Part → its tag, or its why, for the parts that have one; null when none does. */
+export function partsSaying(graded: GradeResult, what: keyof Anticipated): Record<string, string> | null {
+  const said = Object.entries(graded.parts ?? {}).flatMap(([part, says]) => (says[what] === null ? [] : [[part, says[what]] as const]));
+  return said.length === 0 ? null : Object.fromEntries(said);
+}
+
 export function outcomeOf(ctx: Ctx, attempt: Attempt, question: Question): Outcome {
   const type = questionType(question.type);
   let why: string | null = null;
   let detail: Record<string, boolean> | null = null;
+  let partWhys: Record<string, string> | null = null;
   if (type !== undefined) {
     const read = type.readAnswer(attempt.answer, question.body, 'answer');
     if (read.ok) {
       const graded = type.grade(question.body, read.value);
       // Counted as right, there is no "why not that one".
       why = attempt.graded_by === 'disputed' ? null : graded.why;
+      partWhys = attempt.graded_by === 'disputed' ? null : partsSaying(graded, 'why');
       detail = graded.detail;
     }
   }
@@ -94,6 +108,8 @@ export function outcomeOf(ctx: Ctx, attempt: Attempt, question: Question): Outco
     misconception: attempt.misconception,
     why,
     detail,
+    part_misconceptions: attempt.part_misconceptions,
+    part_whys: partWhys,
     key: reveal.key,
     answer_text: reveal.answer_text,
     explanation: reveal.explanation,

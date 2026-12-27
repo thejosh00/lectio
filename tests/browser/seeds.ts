@@ -35,7 +35,7 @@ export const everyQuestion = [
   {...common, type: 'multi_select', prompt: 'Which of these own their data?', body: {choices: [{id: 'string', md: '`String`'}, {id: 'vec', md: '`Vec<u8>`'}, {id: 'ref', md: '`&str`', misconception: 'refs-own', why: 'It borrows.'}], answer: ['string', 'vec'], shuffle: false}},
   {...common, type: 'numeric', prompt: 'How many owners can a value have?', body: {answer: 1, tolerance: 0}},
   {...common, type: 'short_text', prompt: `What frees the value? \`${LONG_LINE}\``, body: {accept: ['owner', 'the owner']}},
-  {...common, type: 'cloze', prompt: 'Fill in the blank.', body: {text: 'A value has one {{who}} at a time.', blanks: {who: {accept: ['owner']}}}},
+  {...common, type: 'cloze', prompt: 'Fill in the blank.', body: {text: 'A value has one {{who}} at a time.', blanks: {who: {accept: ['owner'], wrong: [{answer: 'borrower', misconception: 'borrower-owns', why: 'A borrower only looks.'}]}}}},
   {...common, type: 'ordering', prompt: 'Put these in order.', body: {items: [{id: 'a', md: 'Allocate'}, {id: 'b', md: 'Move'}, {id: 'c', md: 'Drop'}], answer: ['a', 'b', 'c']}},
   {...common, type: 'matching', prompt: 'Match each to what it does.', body: {left: [{id: 'l1', md: 'Move'}, {id: 'l2', md: 'Borrow'}], right: [{id: 'r1', md: 'Takes ownership'}, {id: 'r2', md: 'Takes a reference'}], answer: {l1: 'r1', l2: 'r2'}}},
   {...common, type: 'free_response', prompt: 'Why is there no garbage collector?', body: {model_answer: 'The compiler knows where each owner ends.', rubric: ['one owner', 'drop at end of scope']}},
@@ -61,6 +61,24 @@ export async function everyBlock(lc: Instance) {
     {...on, type: 'widget', approach: 'animation', body: {kind: 'animation', html: ANIMATION, height: 220, alt: 'a square moves right', duration: 1, steps: [{at: 0, caption: 'It starts at the left.'}]}},
   ];
 }
+
+/** Asked line by line, each blank with a slip foreseen (#13); the third line's why is wide, the fourth has two blanks. */
+export const linesQuestion = {
+  ...common,
+  type: 'cloze',
+  prompt: 'The dot is `img[80, 200]`, and it moves 25 right and 60 down. Fill in each line.',
+  body: {
+    text: '1. $x$ = {{x}}\n\n2. $y$ = {{y}}\n\n3. New column = {{col}}\n\n4. It lands at row {{row}} of {{rows}} rows.',
+    blanks: {
+      x: {accept: ['200'], wrong: [{answer: '80', misconception: 'xy-for-row-col', why: '$x$ counts columns, and the column is the **second** index.'}]},
+      y: {accept: ['80'], wrong: [{answer: '200', misconception: 'xy-for-row-col', why: '$y$ counts rows, and the row is the first index.'}]},
+      col: {accept: ['225'], wrong: [{regex: '1[0-9]{2}', misconception: 'shift-crossed', why: `The column moves by the shift in $x$. \`${LONG_LINE}\``}]},
+      row: {accept: ['140'], wrong: [{answer: '105', why: 'That added the shift in $x$ to the row.'}]},
+      rows: {accept: ['480'], wrong: [{answer: '640', misconception: 'size-is-rows-first', why: 'OpenCV sizes are width first.'}]},
+    },
+  },
+  explanation: 'Rows go down and columns go right.',
+};
 
 async function subjectAndRun(lc: Instance) {
   const subject = await rustSubject(lc);
@@ -199,6 +217,13 @@ export const seeds: Record<string, (lc: Instance) => Promise<unknown>> = {
   async 'lesson-now'(lc) {
     const {subject, run} = later!;
     return (await ok('lesson', submitLesson(lc, subject, run, ownershipLesson()))).json.lesson.id;
+  },
+
+  /** A calculation asked line by line, as an inline check (#13). */
+  async lines(lc) {
+    const {subject, run} = await subjectAndRun(lc);
+    const lesson = await ok('lesson', submitLesson(lc, subject, run, ownershipLesson({questions: [{...linesQuestion, ref: 'q1'}]})));
+    return {subject, lesson: lesson.json.lesson.id};
   },
 
   /** Everything at once, and everything wide. */

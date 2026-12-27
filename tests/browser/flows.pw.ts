@@ -67,6 +67,29 @@ test('reading a lesson: a wrong answer says why, and finishing leads to the quiz
   await expect(page).toHaveURL(/#\/quiz\//);
 });
 
+test('a wrong line the tutor saw coming says why, under that line (#13)', async ({lectio, signedIn: page}, testInfo) => {
+  const {lesson} = await lectio.seed('lines');
+  await page.goto(`${lectio.url}/#/lesson/${lesson}`);
+  // x, y and the new column go wrong as foreseen; row 7 was not foreseen; both blanks of a line are filled.
+  for (const [blank, text] of [['x', '80'], ['y', '200'], ['col', '140'], ['row', '7'], ['rows', '640']] as const) await page.getByLabel(`blank ${blank}`, {exact: true}).fill(text);
+  await expect(page.locator('.blank-why')).toHaveCount(0);
+  await sure(page).click();
+  await expect(page.locator('.verdict')).toContainText('Not quite');
+  const whys = page.locator('.blank-why');
+  await expect(whys).toHaveCount(4);
+  await expect(whys.nth(0)).toContainText('Why not 80: ');
+  await expect(whys.nth(3)).toContainText('Why not 640: OpenCV sizes are width first.');
+  // Each one sits below its own blank and above the next line's.
+  const top = async (l: ReturnType<typeof page.locator>) => (await l.boundingBox())!.y;
+  const [x, whyX, y, whyY] = [await top(page.getByLabel('blank x, wrong')), await top(whys.nth(0)), await top(page.getByLabel('blank y, wrong')), await top(whys.nth(1))];
+  expect(x).toBeLessThan(whyX);
+  expect(whyX).toBeLessThan(y);
+  expect(y).toBeLessThan(whyY);
+  await pageHolds(page, testInfo, 'cloze-lines-revealed', {});
+  await page.getByRole('button', {name: 'I was right'}).click();
+  await expect(whys).toHaveCount(0);
+});
+
 test('reacting to a block reaches the tutor', async ({lectio, signedIn: page}) => {
   const {lesson} = await lectio.seed('lesson');
   await page.goto(`${lectio.url}/#/lesson/${lesson}`);

@@ -51,6 +51,9 @@ export interface Outcome {
   misconception: string | null;
   why: string | null;
   detail: Record<string, boolean> | null;
+  /** Blank → tag and blank → why, for the wrong blanks the tutor saw coming (#13). */
+  part_misconceptions: Record<string, string> | null;
+  part_whys: Record<string, string> | null;
   key: Record<string, unknown>;
   answer_text: string;
   explanation: string;

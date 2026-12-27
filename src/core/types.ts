@@ -226,7 +226,10 @@ export interface Attempt {
   confidence: Confidence;
   hints_used: number;
   seconds: number;
+  /** The tag of the wrong idea the answer showed; the first one, when several blanks each showed one. */
   misconception: string | null;
+  /** Blank → tag, for a cloze whose wrong blanks matched anticipated answers (#13). Null when none did. */
+  part_misconceptions: Record<string, string> | null;
   gap_hours: number | null;
   counts_for_memory: boolean;
   agent_score: number | null;

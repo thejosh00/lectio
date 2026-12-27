@@ -14,6 +14,14 @@ export interface GradeResult {
   why: string | null;
   /** Per-part results where a question has parts (cloze blanks, matches), for the reveal. */
   detail: Record<string, boolean> | null;
+  /** The parts whose wrong answer the tutor saw coming (cloze blanks, #13): each one's tag and why. Null when none. */
+  parts: Record<string, Anticipated> | null;
+}
+
+/** What an anticipated wrong answer says: the idea behind it, why it is wrong, or both. */
+export interface Anticipated {
+  misconception: string | null;
+  why: string | null;
 }
 
 export interface QuestionType<Body, Answer> {
@@ -47,6 +55,7 @@ export const graded = (score: number | null, extra: Partial<GradeResult> = {}): 
   misconception: extra.misconception ?? null,
   why: extra.why ?? null,
   detail: extra.detail ?? null,
+  parts: extra.parts ?? null,
 });
 
 /** Ids of choices, items and blanks: short, so the tutor can write them by hand. */

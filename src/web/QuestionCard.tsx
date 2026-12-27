@@ -6,7 +6,7 @@
  * Then the reveal: right or wrong, the answer, the explanation, why the chosen distractor
  * was wrong, and one-tap reactions to the question.
  */
-import {useEffect, useMemo, useRef, useState} from 'react';
+import {Fragment, useEffect, useMemo, useRef, useState} from 'react';
 import {FEEDBACK_KINDS, FEEDBACK_LABELS} from '../core/feedbackKinds.ts';
 import {ApiError, enc, post, type LearnerQuestion, type Outcome, type QuestionFigure, type QuizProgress} from './api.ts';
 import {readBridgeMessage} from '../core/widget.ts';
@@ -144,6 +144,30 @@ function Mark({right}: {right: boolean | undefined}) {
   );
 }
 
+const blankIn = (piece: string) => /^\{\{([A-Za-z0-9_-]+)\}\}$/.exec(piece)?.[1];
+
+/** The whys of the blanks on the line that ends in piece `i` of a cloze's text (#13): back to the last piece with a line break. */
+function whysBefore(pieces: string[], i: number, outcome: Outcome | null): Array<{blank: string; why: string}> {
+  const out: Array<{blank: string; why: string}> = [];
+  for (let j = i - 1; j >= 0; j--) {
+    const blank = blankIn(pieces[j]!);
+    if (blank === undefined && pieces[j]!.includes('\n')) break;
+    const why = blank === undefined ? undefined : outcome?.part_whys?.[blank];
+    if (blank !== undefined && why !== undefined) out.unshift({blank, why});
+  }
+  return out;
+}
+
+/** Why what they typed in one blank is wrong, naming what they typed: two blanks on a line can each have one. */
+function BlankWhy({given, why}: {given: string; why: string}) {
+  return (
+    <span className="blank-why">
+      <strong>Why not {given.trim()}: </strong>
+      <Markdown text={why} inline />
+    </span>
+  );
+}
+
 function Inputs({q, order, draft, setDraft, outcome}: {q: LearnerQuestion; order: string[] | null; draft: unknown; setDraft: (d: unknown) => void; outcome: Outcome | null}) {
   const locked = outcome !== null;
   const parts = (key: string): Part[] => {
@@ -211,8 +235,22 @@ function Inputs({q, order, draft, setDraft, outcome}: {q: LearnerQuestion; order
       return (
         <div className="cloze" style={{marginTop: 8}}>
           {pieces.map((piece, i) => {
-            const blank = /^\{\{([A-Za-z0-9_-]+)\}\}$/.exec(piece)?.[1];
-            if (blank === undefined) return <Markdown key={i} text={piece} inline />;
+            const blank = blankIn(piece);
+            if (blank === undefined) {
+              // What was wrong with a blank goes under its own line: after the text up to the next line break.
+              const end = piece.indexOf('\n');
+              const notes = whysBefore(pieces, i, outcome);
+              if (notes.length === 0 || (end === -1 && i < pieces.length - 1)) return <Markdown key={i} text={piece} inline />;
+              return (
+                <Fragment key={i}>
+                  <Markdown text={end === -1 ? piece : piece.slice(0, end)} inline />
+                  {notes.map(n => (
+                    <BlankWhy key={n.blank} given={values[n.blank] ?? ''} why={n.why} />
+                  ))}
+                  {end !== -1 && <Markdown text={piece.slice(end)} inline />}
+                </Fragment>
+              );
+            }
             const result = outcome?.detail?.[blank];
             const input = (
               <input

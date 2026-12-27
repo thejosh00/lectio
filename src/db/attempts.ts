@@ -12,7 +12,7 @@ import {CONFIDENCES, isConfidence, type Attempt, type AttemptContext, type ItemR
 import {Node} from '../core/validate.ts';
 import {questionType} from '../questions/index.ts';
 import {SELF_GRADES} from '../questions/freeResponse.ts';
-import {attemptFromRow, getAttempt, outcomeOf, type AttemptRow, type Outcome} from './attemptRows.ts';
+import {attemptFromRow, getAttempt, outcomeOf, partsSaying, type AttemptRow, type Outcome} from './attemptRows.ts';
 import type {Ctx} from './context.ts';
 import {addFeedback} from './feedback.ts';
 import {blocksOf, getLesson, openLesson, resolveLesson} from './lessons.ts';
@@ -118,6 +118,7 @@ export function answer(ctx: Ctx, input: AnswerInput): AnswerResult {
   const seconds = Math.min(3600, Math.max(0, Math.round(input.seconds ?? 0)));
 
   const graded = type.grade(question.body, read.value);
+  const partMisconceptions = partsSaying(graded, 'misconception');
   const now = ctx.now();
   const previous = (
     context === 'lesson'
@@ -129,8 +130,8 @@ export function answer(ctx: Ctx, input: AnswerInput): AnswerResult {
   ctx.db
     .query(
       `INSERT INTO attempts (id, question_id, question_version, context, lesson_id, quiz_id, role, attempt_no, answer, shown_order, score, graded_by,
-         confidence, hints_used, seconds, misconception, gap_hours, counts_for_memory, at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+         confidence, hints_used, seconds, misconception, part_misconceptions, gap_hours, counts_for_memory, at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
     )
     .run(
       id,
@@ -149,6 +150,7 @@ export function answer(ctx: Ctx, input: AnswerInput): AnswerResult {
       hints,
       seconds,
       graded.misconception,
+      partMisconceptions === null ? null : JSON.stringify(partMisconceptions),
       gapHours(ctx, concepts, now),
       now,
     );
@@ -188,7 +190,7 @@ export function dispute(ctx: Ctx, attempt: Attempt, note: string | undefined): A
   if (!(questionType(question.type)?.disputable ?? false)) throw usageError(`${question.type.replace('_', ' ')} answers can't be disputed; flag the question instead (lectio rate question ${question.id} wrong_key)`);
   if (attempt.graded_by === 'disputed') return {attempt, outcome: outcomeOf(ctx, attempt, question), quiz: quizStatus(ctx, attempt.quiz_id)};
   if (attempt.score === null || attempt.score >= 1) throw failed('only a miss can be disputed');
-  ctx.db.query("UPDATE attempts SET score = 1, graded_by = 'disputed', misconception = NULL WHERE id = ?").run(attempt.id);
+  ctx.db.query("UPDATE attempts SET score = 1, graded_by = 'disputed', misconception = NULL, part_misconceptions = NULL WHERE id = ?").run(attempt.id);
   addFeedback(ctx, {target: 'attempt', target_id: attempt.id, kind: 'dispute', note: note ?? ''});
   refreshMemory(ctx, conceptIdsOf(ctx, question.id));
   ctx.event('attempt', attempt.id, {kind: 'disputed', question_id: question.id});
