@@ -75,7 +75,8 @@ big. Ask what the learner should be able to *do* with the idea, given their goal
   not knowing. Paraphrase, or put the idea to work.
 - **App-graded types only**: `multiple_choice` and `multi_select` (every distractor a real
   misconception, with a `misconception` tag and a `why`), `numeric` (with the wrong answers you can
-  predict), `short_text` and `cloze` (accept every fair phrasing up front), `ordering`, `matching`.
+  predict), `short_text` and `cloze` (accept every fair phrasing up front; a blank's `wrong`
+  names the slips you can predict), `ordering`, `matching`.
   No free responses, no widgets, no hints.
 - **Never repeat** a past prompt; come at the concept from a new side.
 - An honest `difficulty` (1–5), and an `explanation` of a sentence or two.

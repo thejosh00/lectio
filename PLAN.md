@@ -310,6 +310,7 @@ CREATE TABLE attempts (
   hints_used        INTEGER NOT NULL DEFAULT 0,
   seconds           INTEGER NOT NULL,        -- active time from shown to answered
   misconception     TEXT,                    -- the tag on the wrong choice they picked, if it had one
+  part_misconceptions TEXT,                  -- JSON {blank: tag}: which cloze blank showed which wrong idea (#13)
   gap_hours         REAL,                    -- hours since they last met this question's concepts (lesson or attempt)
   counts_for_memory INTEGER NOT NULL,        -- 1 when this attempt updated concept_memory (§7)
   agent_score       REAL,                    -- the tutor's re-grade of a free response
@@ -616,7 +617,7 @@ the server returns, so the CLI and the web grade identically.
 | `multi_select` | `{choices: [...], answer: [ids]}` | app | (right picks − wrong picks) / right answers, floor 0 |
 | `numeric` | `{answer, tolerance, relative?: false, unit?}` | app | 1 / 0 |
 | `short_text` | `{accept: [strings], regex?: [patterns], case_sensitive?: false}` | app; a miss can be disputed | 1 / 0 |
-| `cloze` | `{text: "The {{1}} owns it until it is {{2}}.", blanks: {"1": {accept}, "2": {accept}}}` | app | share of blanks right |
+| `cloze` | `{text: "The {{1}} owns it until it is {{2}}.", blanks: {"1": {accept, wrong?: [{answer \| regex, misconception?, why?}]}, "2": {accept}}}` | app | share of blanks right |
 | `ordering` | `{items: [{id, md}], answer: [ids in order]}` | app | share of pairs in the right relative order |
 | `matching` | `{left: [{id, md}], right: [{id, md}], answer: {leftId: rightId}}` | app | share matched |
 | `free_response` | `{model_answer, rubric: [points]}` | the learner (got it 1 · partly 0.5 · missed 0); the tutor re-grades later | self |

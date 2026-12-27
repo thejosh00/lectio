@@ -188,6 +188,11 @@ test('every example in the contract runs as documented', async () => {
   expect(counted.attempt).toMatchObject({score: 0, misconception: 'counts-notes-not-steps'});
   expect(counted.outcome.why).toContain('four steps');
 
+  // The quiz example's cloze foresees both blanks crossed (#13).
+  const lines = lc.db.query("SELECT i.quiz_id, i.question_id FROM quiz_items i JOIN questions q ON q.id = i.question_id WHERE q.type = 'cloze' LIMIT 1").get() as {quiz_id: string; question_id: string};
+  const crossed = (await lc.j(['question', 'show', lines.question_id], TUTOR)).json.question;
+  for (const [blank, answer] of [['1', 'a'], ['2', 'b']] as const) expect(crossed.body.blanks[blank].wrong[0]).toMatchObject({answer, misconception: 'old-name-keeps-owning'});
+
   // The context the preflight example reads gives each arm its reading time, and a finished
   // two-arm lesson its assigned arm (#5).
   const learnerView = (await (await fetch(`${lc.url}/api/lessons/${values['<new-lesson>']}`, {headers: {authorization: `Bearer ${lc.token('you')}`}})).json()) as any;

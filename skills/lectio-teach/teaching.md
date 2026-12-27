@@ -159,6 +159,9 @@ There are no visual learners, only visual ideas: pick the medium for the idea.
   answer and a rubric of 2–4 points. They are worth their time once or twice a week, not daily.
 - **Short text and cloze**: accept every reasonable phrasing up front (singular/plural, with and
   without articles, common synonyms); a whole-answer `regex` for families of answers.
+  For a calculation done line by line, give each blank the slips you can predict in `wrong` (the crossed
+  value, the product instead of the sum), with the same `misconception` tags as elsewhere and a `why`:
+  the learner reads about the slip they made, and you see which line broke.
 - **Aim at `target_accuracy`.** Well above it for a week: harder questions, more transfer, fewer
   hints. Well below: smaller steps, more worked examples, no new concepts for a day.
 - **Predict every item** (`predict`, 0–1). A prediction you'd bet on is how you aim at the target;
