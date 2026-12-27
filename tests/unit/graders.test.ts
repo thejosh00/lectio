@@ -32,6 +32,38 @@ describe('normalisation', () => {
     expect(normalizeAnswer('...')).toBe('');
   });
 
+  test('a minus sign on a number is kept, in one spelling (#15)', () => {
+    for (const typed of ['-256', '−256', '- 256', '− 256', '\u2013256', '\u2010256', ' “-256.” ', '(-256)', '－２５６']) expect(normalizeAnswer(typed)).toBe('-256');
+    expect(normalizeAnswer('-.5')).toBe('-.5');
+    expect(normalizeAnswer('-12 PX')).toBe('-12 px');
+    expect(normalizeAnswer('−20%')).toBe('-20');
+    expect(normalizeAnswer('-$5')).toBe('-$5');
+    expect(normalizeAnswer('(-3, 4)')).toBe('-3, 4');
+    // Without one, a number is what it was, and so is a dash that isn't on a number.
+    expect(normalizeAnswer('(256)')).toBe('256');
+    expect(normalizeAnswer('+256')).toBe('+256');
+    expect(normalizeAnswer('256-')).toBe('256');
+    expect(normalizeAnswer('- the owner')).toBe('the owner');
+    expect(normalizeAnswer('--verbose')).toBe('verbose');
+    expect(normalizeAnswer('-x2')).toBe('x2');
+  });
+
+  test('a signed number matches only its own sign, in answers and patterns (#15)', () => {
+    for (const key of ['-256', '−256', '- 256']) {
+      expect(textMatches('-256', [key], [])).toBe(true);
+      expect(textMatches('−256', [key], [])).toBe(true);
+      expect(textMatches('256', [key], [])).toBe(false);
+    }
+    expect(textMatches('-256', ['256'], [])).toBe(false);
+    // Whichever minus the pattern was written with, and whichever was typed.
+    for (const pattern of ['-256(\\.0+)?', '−256(\\.0+)?', '^[-−]\\s?256(\\.0+)?$']) {
+      expect(textMatches('-256.0', [], [pattern])).toBe(true);
+      expect(textMatches('− 256.0', [], [pattern])).toBe(true);
+      expect(textMatches('256.0', [], [pattern])).toBe(false);
+    }
+    expect(textMatches('-256', [], ['256'])).toBe(false);
+  });
+
   test('accepted answers are normalised too; patterns match the whole answer', () => {
     expect(textMatches('the OWNER', ['The owner.'], [])).toBe(true);
     expect(textMatches('', [''], [])).toBe(false);
@@ -212,6 +244,17 @@ describe('cloze', () => {
     // Unforeseen, empty, right, or right in another blank: nothing.
     expect(check('cloze', lines, {x: '7', y: '', s: '80'})).toMatchObject({score: 0, misconception: null, parts: null});
     expect(check('cloze', lines, {x: '200', y: '80', s: '280'})).toMatchObject({score: 1, misconception: null, parts: null});
+  });
+  test('a dropped minus sign is wrong, and can be anticipated (#15)', () => {
+    const signed = {text: 'R = {{r}}', blanks: {r: {accept: ['-256'], wrong: [{answer: '256', misconception: 'dropped-sign', why: 'Below zero.'}, {regex: '-0?\\.256', why: 'A thousand times too small.'}]}}};
+    expect(issues('cloze', signed)).toEqual([]);
+    for (const typed of ['-256', '−256', '- 256']) expect(check('cloze', signed, {r: typed})).toMatchObject({score: 1, parts: null});
+    expect(check('cloze', signed, {r: '256'})).toMatchObject({score: 0, misconception: 'dropped-sign', parts: {r: {why: 'Below zero.'}}});
+    expect(check('cloze', signed, {r: '−0.256'})).toMatchObject({score: 0, parts: {r: {why: 'A thousand times too small.'}}});
+    // Either minus is the same answer, so one the key accepts is still refused.
+    expect(issues('cloze', {text: '{{r}}', blanks: {r: {accept: ['-256'], wrong: [{answer: '−256', why: 'a'}]}}})[0]).toContain('is graded right');
+    expect(check('short_text', {accept: ['-3']}, '3')).toMatchObject({score: 0});
+    expect(check('short_text', {accept: ['-3']}, -3)).toMatchObject({score: 1});
   });
   test('each anticipated answer is one the blank refuses, says something, and is an answer or a pattern', () => {
     const wrong = (list: unknown, blank: Record<string, unknown> = {accept: ['Owner'], regex: ['own.*']}) => issues('cloze', {text: 'The {{1}}.', blanks: {'1': {...blank, wrong: list}}});

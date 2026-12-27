@@ -102,6 +102,31 @@ describe('anticipated wrong numbers', () => {
   });
 });
 
+describe('a signed number in a blank (#15)', () => {
+  test('either minus is right; the dropped sign is wrong, says why and is counted', async () => {
+    const subject = await rustSubject(lc);
+    const cloze = {
+      ref: 'q1',
+      type: 'cloze',
+      aim: 'apply',
+      difficulty: 2,
+      concepts: ['ownership'],
+      prompt: 'Fill in the response.',
+      body: {text: 'R = {{r}}', blanks: {r: {accept: ['-256'], wrong: [{answer: '256', misconception: 'dropped-sign', why: 'The response is below zero.'}]}}},
+      explanation: '0 - 256 = -256.',
+    };
+    const lesson = await submitLesson(lc, subject, await startRun(lc), ownershipLesson({questions: [cloze]}));
+    expect(lesson.code).toBe(0);
+    const at = {lesson: lesson.json.lesson.id as string, question: lesson.json.question_ids.q1 as string};
+    for (const typed of ['-256', '\u2212256']) expect((await answerQ(lc, {...at, answer: {r: typed}})).attempt).toMatchObject({score: 1});
+    const dropped = await answerQ(lc, {...at, answer: {r: '256'}});
+    expect(dropped.attempt).toMatchObject({score: 0, misconception: 'dropped-sign', part_misconceptions: {r: 'dropped-sign'}});
+    expect(dropped.outcome).toMatchObject({part_whys: {r: 'The response is below zero.'}});
+    const measures = (await lc.j(['context'], TUTOR)).json.subjects[0].measures;
+    expect(measures.misconceptions.map((m: {tag: string; count: number}) => [m.tag, m.count])).toEqual([['dropped-sign', 1]]);
+  });
+});
+
 describe('anticipated wrong blanks (#13)', () => {
   async function shiftCheck() {
     const subject = await rustSubject(lc);

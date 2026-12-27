@@ -624,7 +624,8 @@ the server returns, so the CLI and the web grade identically.
 | `widget` | `{html, libs?, height, alt}`; the widget calls `lectio.answer` | the widget | as reported |
 
 - **Normalisation** for text answers: NFKC, trim, collapse whitespace, strip surrounding
-  punctuation, lowercase unless `case_sensitive`. It is pure and exhaustively unit-tested.
+  punctuation, lowercase unless `case_sensitive`. A minus sign on a number is kept, in one spelling (#15).
+  It is pure and exhaustively unit-tested.
 - **Choices are shuffled per showing** unless `shuffle: false` (e.g. "all of the above").
   `shown_order` records the order, and the answer is recorded by choice id.
 - **Misconceptions** are tags on wrong choices. Picking one records the tag on the attempt,

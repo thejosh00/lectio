@@ -3,12 +3,25 @@
  * punctuation stripped, and lowercased unless the question is case-sensitive. So
  * "  The Owner. " and "the owner" are the same answer, and "C++" keeps its pluses
  * (they are symbols, not punctuation).
+ *
+ * A minus sign on a number is not punctuation (#15): "-256", "−256" and "- 256" are one
+ * answer, written "-256", and "256" is another.
  */
 
 const SURROUNDING_PUNCTUATION = /^[\p{P}\s]+|[\p{P}\s]+$/gu;
 
+/**
+ * A minus sign before a number, past any opening quote or bracket: a hyphen, the minus
+ * character, or the short dashes a keyboard or a paste puts in their place. A currency
+ * sign may stand between ("-$5").
+ */
+const LEADING_MINUS = /^[\p{P}\s]*[-\u2010\u2012\u2013\u2212]\s*(?=\p{Sc}?\s*\.?\d)/u;
+const TRAILING_PUNCTUATION = /[\p{P}\s]+$/u;
+
 export function normalizeAnswer(text: string, caseSensitive = false): string {
-  const folded = text.normalize('NFKC').trim().replace(/\s+/g, ' ').replace(SURROUNDING_PUNCTUATION, '');
+  const spaced = text.normalize('NFKC').trim().replace(/\s+/g, ' ');
+  const minus = LEADING_MINUS.exec(spaced);
+  const folded = minus === null ? spaced.replace(SURROUNDING_PUNCTUATION, '') : `-${spaced.slice(minus[0].length).replace(TRAILING_PUNCTUATION, '')}`;
   return caseSensitive ? folded : folded.toLowerCase();
 }
 
@@ -17,7 +30,9 @@ export function textMatches(answer: string, accept: readonly string[], patterns:
   const given = normalizeAnswer(answer, caseSensitive);
   if (given === '') return false;
   if (accept.some(a => normalizeAnswer(a, caseSensitive) === given)) return true;
-  return patterns.some(p => new RegExp(`^(?:${p})$`, caseSensitive ? 'u' : 'iu').test(given));
+  // A pattern may have been written with either minus character.
+  const forms = given.startsWith('-') ? [given, `\u2212${given.slice(1)}`] : [given];
+  return patterns.some(p => forms.some(form => new RegExp(`^(?:${p})$`, caseSensitive ? 'u' : 'iu').test(form)));
 }
 
 /** A pattern the tutor wrote, checked before it is stored. Undefined if it compiles. */
