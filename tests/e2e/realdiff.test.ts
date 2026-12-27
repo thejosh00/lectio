@@ -8,6 +8,7 @@ import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {history} from '../../scripts/realdiff-history.ts';
 import {realdiff} from '../../scripts/realdiff.ts';
+import {SCHEMA_VERSION} from '../../src/db/database.ts';
 import {seeds} from '../browser/seeds.ts';
 import {RUST_CONCEPTS, ownershipLesson, startRun, submitLesson} from '../helpers/fixtures.ts';
 import {startInstance} from '../helpers/instance.ts';
@@ -88,13 +89,13 @@ test('a head migration that drops a table is a problem: exit 2', async () => {
   const head = fixtureHead('head-drop', 'src/db/database.ts', migrating('DROP TABLE marks;'));
   const result = await realdiff(ROOT, head, join(scratch, 'out-drop'), dataDir, {pages: false});
   expect(result.code).toBe(2);
-  expect(result.summary).toMatch(/schema 14 → 15 1 problem\n  problem: table marks \(\d+ rows\) is gone\n/);
+  expect(result.summary).toMatch(new RegExp(`schema ${SCHEMA_VERSION} → ${SCHEMA_VERSION + 1} 1 problem\n  problem: table marks \\(\\d+ rows\\) is gone\n`));
 }, 120_000);
 
 test('a head migration that adds a column is clean', async () => {
   const head = fixtureHead('head-column', 'src/db/database.ts', migrating('ALTER TABLE marks ADD COLUMN realdiff_extra TEXT;'));
   const result = await realdiff(ROOT, head, join(scratch, 'out-column'), dataDir, {pages: false});
-  expect(result.summary).toContain('schema 14 → 15 ok');
+  expect(result.summary).toContain(`schema ${SCHEMA_VERSION} → ${SCHEMA_VERSION + 1} ok`);
   expect(result.code).toBeLessThan(2);
 }, 120_000);
 
