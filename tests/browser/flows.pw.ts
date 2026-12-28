@@ -163,6 +163,25 @@ test('more reviews due than the day holds: Today says what fits and what was put
   await pageHolds(page, testInfo, 'today-reviews-done');
 });
 
+test('what a checkup missed is offered as practice the same day, and Today says why', async ({lectio, signedIn: page}, testInfo) => {
+  await lectio.seed('checkup');
+  await page.goto(`${lectio.url}/#/`);
+  await page.getByRole('link', {name: 'Start'}).click();
+  for (let i = 0; i < 3; i++) {
+    await page.getByLabel('your answer').fill('nobody');
+    await sure(page).click();
+    await page.getByRole('button', {name: i < 2 ? 'Next' : 'See how you did'}).click();
+  }
+  await expect(page.locator('.score-big')).toBeVisible();
+  await freshToday(page);
+  const card = page.locator('.card', {hasText: 'Rust ownership'});
+  await expect(card).toContainText('3 reviews today · 3 missed in a checkup');
+  await pageHolds(page, testInfo, 'today-checkup-missed');
+  await card.getByRole('button', {name: 'Practice'}).click();
+  await expect(page).toHaveURL(/#\/quiz\//);
+  await expect(page.locator('.question')).toBeVisible();
+});
+
 test('approving a proposal on the Improvements page clears it', async ({lectio, signedIn: page}) => {
   await lectio.seed('everything');
   await page.goto(`${lectio.url}/#/`);

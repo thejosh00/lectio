@@ -45,7 +45,7 @@ export interface AttemptFact {
 const firstTry = (a: AttemptFact) => a.attempt_no === 1 && !a.void && a.role !== 'probe' && a.score !== null;
 
 /** "Right, and knew it": score 1, without a hint, not guessing. */
-export const retained = (a: AttemptFact) => a.score === 1 && a.confidence !== 'guess' && a.hints_used === 0;
+export const retained = (a: Pick<AttemptFact, 'score' | 'confidence' | 'hints_used'>) => a.score === 1 && a.confidence !== 'guess' && a.hints_used === 0;
 
 export interface Rate {
   n: number;

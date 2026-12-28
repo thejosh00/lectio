@@ -165,7 +165,8 @@ For each subject in `due.subjects`:
   when same-day accuracy has been well under target or reviews are piling up — a review day is a
   good day. Piling up means `review_load.put_off` staying high day after day, not `due`: with a fitted
   forgetting scale nearly everything can be due every day. Then choose reviews from
-  `review_load.today` — the due concepts that fit the day's minutes, already lowest recall first —
+  `review_load.today` — first what a checkup missed (`review_load.checkup_missed`), then the due
+  concepts that fit the day's minutes, lowest recall first —
   then recent misconceptions and anything rated `confusing`. A shorter lesson leaves more room for
   reviews (`review_load.room`); the quiz's `new` questions use the same room. Practice offers the
   learner the same `today` and then says the day's reviews are done. Respect subject feedback

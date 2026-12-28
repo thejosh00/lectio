@@ -396,7 +396,7 @@ export function reviseQuiz(ctx: Ctx, quiz: Quiz, input: {quiz: unknown; diagrams
 
 /**
  * Practice: the one quiz the app assembles. For each of today's reviews (#12: the due concepts
- * that fit the day, lowest recall first), one active question tagged with it that stands alone,
+ * that fit the day, what a checkup missed first, then lowest recall), one active question tagged with it that stands alone,
  * preferring the one answered least recently. No judgement is involved, so it needs no tutor.
  * `due` is every due concept, `today` those practice offers now, `put_off` those left for another day.
  */

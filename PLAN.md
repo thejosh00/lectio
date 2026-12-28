@@ -685,6 +685,13 @@ already asks is part of the day; the rest are put off to another day. It is comp
 read, never stored, and the tutor reads it as `review_load` in its context, with the last 7
 days of practice.
 
+**What a checkup missed** (#16, 2026-12-28). A concept whose question in a finished checkup was
+missed (not right, or right by a guess, as the checkup measure counts it) is due until the
+learner next answers a quiz or practice question on it. It comes before the other reviews and
+is offered even when the day's room is used. Only what is asked next changes: the checkup's
+answers still don't count for memory, and no stability, due date or measure moves. This too is
+computed on read, from finished checkups only.
+
 ## 7. Measuring learning
 
 All of this is pure functions over rows in `src/core/`. It is computed on read, never stored,

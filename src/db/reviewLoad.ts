@@ -5,9 +5,10 @@
  * The lesson is the one the learner has to read today (or read today) at their own pace;
  * with none yet but one coming, the budget's share stands in. Answers given today and the
  * questions still waiting in the subject's quizzes use the same room as the reviews.
+ * What a finished checkup missed joins the due concepts until it is asked again (#16).
  */
 import {learnerLessonEstimate} from '../core/estimate.ts';
-import {reviewLoad, type ReviewLoad} from '../core/reviewLoad.ts';
+import {pendingMisses, reviewLoad, type CheckupTry, type ReviewLoad} from '../core/reviewLoad.ts';
 import {addDaysIso} from '../core/time.ts';
 import type {Subject} from '../core/types.ts';
 import type {Ctx} from './context.ts';
@@ -48,6 +49,30 @@ function answeredToday(ctx: Ctx, subjectId: string): number {
   return rows.filter(r => ctx.dayOf(r.at) === today).length;
 }
 
+/**
+ * The subject's introduced concepts that a finished checkup missed and no quiz or practice has
+ * asked since (#16), by concept id. Only finished checkups: one still being answered shows in
+ * nothing the tutor reads. Voided and disputed answers drop out by themselves.
+ */
+function checkupMissed(ctx: Ctx, subjectId: string): Map<string, {key: string; finished: string}> {
+  const tries = ctx.db
+    .query(
+      `SELECT c.id AS concept, c.key, z.finished, a.score, a.confidence, a.hints_used FROM attempts a
+       JOIN quizzes z ON z.id = a.quiz_id JOIN question_concepts qc ON qc.question_id = a.question_id JOIN concepts c ON c.id = qc.concept_id
+       WHERE z.subject_id = ? AND z.kind = 'exam' AND z.state = 'finished' AND a.attempt_no = 1 AND a.void = 0 AND c.status = 'introduced'`,
+    )
+    .all(subjectId) as Array<CheckupTry & {key: string}>;
+  if (tries.length === 0) return new Map();
+  const asked = ctx.db
+    .query(
+      `SELECT qc.concept_id, MAX(a.at) AS at FROM attempts a JOIN quizzes z ON z.id = a.quiz_id JOIN question_concepts qc ON qc.question_id = a.question_id
+       WHERE z.subject_id = ? AND a.context IN ('quiz', 'practice') AND a.attempt_no = 1 AND a.void = 0 GROUP BY qc.concept_id`,
+    )
+    .all(subjectId) as Array<{concept_id: string; at: string}>;
+  const keys = new Map(tries.map(t => [t.concept, t.key]));
+  return new Map([...pendingMisses(tries, new Map(asked.map(a => [a.concept_id, a.at])))].map(([id, finished]) => [id, {key: keys.get(id)!, finished}]));
+}
+
 export function reviewLoadOf(ctx: Ctx, subject: Subject): SubjectReviewLoad {
   const today = ctx.today();
   const calibration = calibrationOf(ctx, subject.id);
@@ -61,7 +86,13 @@ export function reviewLoadOf(ctx: Ctx, subject: Subject): SubjectReviewLoad {
       : (ctx.db.query(`SELECT DISTINCT concept_id FROM question_concepts WHERE question_id IN (${waiting.map(() => '?').join(', ')})`).all(...waiting) as Array<{concept_id: string}>).map(r => r.concept_id),
   );
   const positions = new Map((ctx.db.query('SELECT id, position FROM concepts WHERE subject_id = ?').all(subject.id) as Array<{id: string; position: number}>).map(c => [c.id, c.position]));
-  const due = dueConcepts(ctx, subject.id);
+  const missed = checkupMissed(ctx, subject.id);
+  const byMemory = dueConcepts(ctx, subject.id);
+  const alreadyDue = new Set(byMemory.map(c => c.concept_id));
+  const due = [
+    ...byMemory.map(c => ({concept_id: c.concept_id, key: c.key, due: c.due})),
+    ...[...missed].filter(([id]) => !alreadyDue.has(id)).map(([id, m]) => ({concept_id: id, key: m.key, due: ctx.dayOf(m.finished)})),
+  ];
   const load = reviewLoad({
     minutes_per_day: subject.minutes_per_day,
     lesson: written,
@@ -69,7 +100,7 @@ export function reviewLoadOf(ctx: Ctx, subject: Subject): SubjectReviewLoad {
     seconds_per_question: calibration.seconds_per_question,
     answered_today: answeredToday(ctx, subject.id),
     waiting: waiting.length,
-    due: due.map(c => ({key: c.key, recall: memoryOf(ctx, c.concept_id, today)?.recall_now ?? 0, due: c.due, position: positions.get(c.concept_id) ?? 0, in_quiz: asked.has(c.concept_id)})),
+    due: due.map(c => ({key: c.key, recall: memoryOf(ctx, c.concept_id, today)?.recall_now ?? 0, due: c.due, position: positions.get(c.concept_id) ?? 0, in_quiz: asked.has(c.concept_id), checkup_missed: missed.has(c.concept_id)})),
   });
   const idOf = new Map(due.map(c => [c.key, c.concept_id]));
   return {load, today_ids: load.today.map(key => idOf.get(key)!)};

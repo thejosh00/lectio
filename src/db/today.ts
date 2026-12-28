@@ -36,6 +36,8 @@ export interface TodaySubject {
   waiting: {why: string; message: string} | null;
   /** The reviews practice will offer now: the due concepts that fit today (#12). */
   practice_due: number;
+  /** How many of those are there because a checkup missed them (#16). */
+  checkup_missed: number;
   /** The day's review load: every due concept, those put off to another day, those a waiting quiz asks, and the room the day has. */
   reviews: {due: number; put_off: number; in_quiz: number; answered_today: number; room: number};
 }
@@ -108,6 +110,7 @@ export function todayView(ctx: Ctx): TodayView {
       quizzes: visibleQuizzes(ctx, subject.id).map(q => todayQuiz(ctx, q)),
       waiting: lesson !== undefined && lesson.state !== 'finished' && lesson.state !== 'skipped' ? null : waitingFor(ctx, subject),
       practice_due: load.today.length,
+      checkup_missed: load.checkup_missed.filter(key => load.today.includes(key)).length,
       reviews: {due: load.due, put_off: load.put_off, in_quiz: load.in_quiz, answered_today: load.answered_today, room: load.room},
     };
   });

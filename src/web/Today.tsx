@@ -191,6 +191,7 @@ export function TodayView() {
                   <span className="small-text muted">
                     {s.practice_due}
                     {again ? ' more' : ''} review{s.practice_due === 1 ? '' : 's'} today
+                    {s.checkup_missed > 0 ? ` · ${s.checkup_missed} missed in a checkup` : ''}
                     {putOff > 0 ? ` · ${putOff} put off` : ''}
                   </span>
                 </div>

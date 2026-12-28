@@ -97,7 +97,7 @@ test("more due than fit: today's reviews are the lowest recall, practice offers 
   const load = await loadOf(lc);
   expect(load).toEqual({
     due: 6, minutes: 2, lesson_minutes: 3, lesson_from: 'share', seconds_per_question: 30, room: 4, answered_today: 0, waiting: 0, in_quiz: 0,
-    today: ['k6', 'k5', 'k1', 'k2'], put_off: 2, practice_days: [],
+    today: ['k6', 'k5', 'k1', 'k2'], checkup_missed: [], put_off: 2, practice_days: [],
   });
 
   // Practice holds exactly today's concepts, in that order.

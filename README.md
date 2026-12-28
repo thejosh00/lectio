@@ -184,7 +184,8 @@ partly its own making. A third agent, the examiner, checks it: every week (`exam
 each subject a short checkup on concepts the app draws at random, from the syllabus alone. It never
 sees a lesson, the tutor's questions, notes or memory, and the tutor sees nothing of a checkup until
 you've finished it; then it gets the results. Checkup answers never count for memory and stay out
-of every other measure. Progress shows how you did beside what the memory model expected, and the
+of every other measure; what you missed only comes first in that day's reviews, until a quiz or
+practice asks it again. Progress shows how you did beside what the memory model expected, and the
 gap says whether the tutor's own reviews flatter you.
 
 The tutor can't see checkups because the server hides them from its token, not because it couldn't

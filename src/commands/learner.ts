@@ -44,6 +44,7 @@ interface TodayBody {
     quizzes: Array<{id: string; kind: string; state: string; counts: Record<string, number>; estimate_minutes: number; blocked: string | null; progress: {answered: number; total: number}}>;
     waiting: {message: string} | null;
     practice_due: number;
+    checkup_missed: number;
     reviews: {put_off: number; in_quiz: number};
   }>;
   replies: Feedback[];
@@ -65,7 +66,8 @@ function todayLines(body: TodayBody): string[] {
       out.push(`  ${q.kind} quiz: ${parts} — ~${q.estimate_minutes} min (${where})  ${q.id}`);
     }
     const putOff = s.reviews.put_off;
-    if (s.practice_due > 0) out.push(`  practice: ${s.practice_due} review${s.practice_due === 1 ? '' : 's'} today${putOff > 0 ? ` (${putOff} put off)` : ''} — lectio practice --subject ${s.subject.id}`);
+    const notes = [...(s.checkup_missed > 0 ? [`${s.checkup_missed} missed in a checkup`] : []), ...(putOff > 0 ? [`${putOff} put off`] : [])];
+    if (s.practice_due > 0) out.push(`  practice: ${s.practice_due} review${s.practice_due === 1 ? '' : 's'} today${notes.length > 0 ? ` (${notes.join(', ')})` : ''} — lectio practice --subject ${s.subject.id}`);
     // None left to offer: they are answered, or a quiz above still holds them.
     else if (putOff > 0) out.push(`  reviews: ${s.reviews.in_quiz > 0 ? "today's are in the quiz" : 'done for today'} (${putOff} put off to another day)`);
     out.push('');
