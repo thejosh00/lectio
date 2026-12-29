@@ -14,6 +14,7 @@ import {chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} 
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {chromeRan, chromeSandbox, dumpDom, inPage, resetChrome, sandboxRefused} from '../../src/local/chrome.ts';
+import {figureCheck} from '../../src/local/figure.ts';
 import {chromePath, headlessShell, realToolDeps} from '../../src/local/tools.ts';
 
 const PLAYWRIGHT = process.env['PLAYWRIGHT_BROWSERS_PATH'];
@@ -229,5 +230,27 @@ describe.skipIf(realChrome === null || process.platform !== 'darwin' || !canSand
     const widget = run(true, ['widget', 'check', html, '--kind', 'animation', '--frames', '0,4', '--out', join(dir, 'frames')], NO_LAUNCH_SERVICES, extra);
     expect(widget).toMatchObject({code: 0, json: {ok: true, errors: [], chrome: 'headless-shell', chrome_sandbox: false}});
     expect(widget.json.frames).toHaveLength(2);
+  }, 60_000);
+});
+
+/**
+ * #17: a photo is decoded on another thread, which the virtual clock doesn't wait for, and the
+ * shell is quick enough to be read before that is done. An SVG is drawn on the main thread.
+ */
+describe.skipIf(realShell === null)('a photo, checked again and again with the real shell', () => {
+  test.each(['photo.png', 'photo.jpg'])('%s is drawn every time, and the same every time', async name => {
+    const data = await Bun.file(join(import.meta.dir, '../fixtures', name)).bytes();
+    const pictures = new Set<string>();
+    for (let i = 0; i < 8; i++) {
+      const out = join(dir, `${i}.png`);
+      expect(await figureCheck(data, {chrome: realShell, out})).toMatchObject({ok: true, kind: 'raster', error: null, shown: {width: 340, height: 255}});
+      pictures.add(Bun.hash(await Bun.file(out).bytes()).toString());
+    }
+    expect(pictures.size).toBe(1);
+  }, 60_000);
+
+  test('one that cannot be decoded still says so', async () => {
+    const data = (await Bun.file(join(import.meta.dir, '../fixtures/photo.png')).bytes()).slice(0, 40);
+    expect(await figureCheck(data, {chrome: realShell, out: join(dir, 'bad.png')})).toMatchObject({ok: false, png: null, error: "couldn't be drawn: The source image cannot be decoded."});
   }, 60_000);
 });

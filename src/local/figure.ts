@@ -40,6 +40,12 @@ const data = ${data};
 const naturalSize = ${naturalSize.toString()};
 const result = document.getElementById('lectio-result');
 const img = document.getElementById('figure');
+// The load event, not img.decode(): a photo is decoded on another thread, which Chrome's virtual
+// clock doesn't wait for, so the page could be read before decode() answered (#17).
+const loaded = new Promise((resolve, reject) => {
+  img.onload = resolve;
+  img.onerror = () => reject(new Error('The source image cannot be decoded.'));
+});
 try {
   if (data.kind === 'mermaid') {
     const mermaid = (await import('/mermaid/mermaid.esm.min.mjs')).default;
@@ -47,7 +53,7 @@ try {
     const {svg} = await mermaid.render('lectio-figure', data.source);
     img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(naturalSize(svg));
   } else img.src = '/figure';
-  await img.decode();
+  await loaded;
   const card = document.querySelector('.card').getBoundingClientRect();
   result.textContent = JSON.stringify({width: img.clientWidth, height: img.clientHeight, page: Math.ceil(card.bottom) + ${GUTTER}});
 } catch (error) {
